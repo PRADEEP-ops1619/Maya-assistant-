@@ -21,6 +21,7 @@ import {
 import { StatusBar } from "expo-status-bar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Speech from "expo-speech";
+import { createAudioPlayer } from "expo-audio";
 import * as Contacts from "expo-contacts/legacy";
 import {
   ExpoSpeechRecognitionModule,
@@ -65,7 +66,7 @@ export default function App() {
   const [onboard, setOnboard] = useState(0);
   const [lang, setLang] = useState("en-IN");
   const [voiceRate, setVoiceRate] = useState(0.95);
-  const [voicePitch, setVoicePitch] = useState(1.05);
+  const [voicePitch, setVoicePitch] = useState(1.15);
   const [theme, setTheme] = useState("#2563eb");
   const [logo, setLogo] = useState("💜");
   const [userName, setUserName] = useState("");
@@ -139,6 +140,31 @@ export default function App() {
       Speech.stop();
       const resume = () => { speakingRef.current = false; if (wakeRef.current) setTimeout(() => { try { ExpoSpeechRecognitionModule.start({ lang, interimResults: true, continuous: true }); } catch {} }, 350); };
       const clean = text.replace(/[*#_`]/g, "");
+      if (!voiceId && voicePitch >= 1) {
+        // Default: realistic female voice from Maya server (English + Tamil).
+        fetch("https://ultron-snowy-psi.vercel.app/api/tts", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: clean.slice(0, 600) }),
+        }).then(async (res) => {
+          if (!res.ok) throw new Error("tts");
+          const buf = new Uint8Array(await res.arrayBuffer());
+          let bin = ""; for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode(...buf.subarray(i, i + 8192));
+          const player = createAudioPlayer({ uri: `data:audio/mpeg;base64,${btoa(bin)}` });
+          const sub = player.addListener("playbackStatusUpdate", (st: any) => {
+            if (st.didJustFinish) { sub.remove(); player.remove(); resume(); }
+          });
+          player.play();
+          setTimeout(resume, 30000);
+        }).catch(() => { speakingRef.current = false; speakDevice(clean, resume); });
+        return;
+      }
+      speakDevice(clean, resume);
+    },
+    [voiceOn, lang, voicePitch, voiceRate, voiceId]
+  );
+
+  const speakDevice = useCallback(
+    (clean: string, resume: () => void) => {
       Speech.getAvailableVoicesAsync()
         .then((voices) => {
           const femaleNames = ["female", "woman", "zira", "samantha", "veena", "lekha", "priya", "heera", "kalpana", "neerja", "aria", "jenny", "google uk english female", "en-in-x-ene", "en-in-x-enc"];
