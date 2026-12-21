@@ -42,7 +42,7 @@ export default function App() {
     {
       id: "hello",
       role: "maya",
-      text: "Hello friend, I am Maya. Ask me anything, say “search…”, “call…”, or “WhatsApp…”",
+      text: "Hello, I am Maya. Ask me anything, say “search…”, “call…”, or “WhatsApp…”",
     },
   ]);
   const [input, setInput] = useState("");
@@ -60,7 +60,9 @@ export default function App() {
   const [voiceRate, setVoiceRate] = useState(0.95);
   const [voicePitch, setVoicePitch] = useState(1.05);
   const [theme, setTheme] = useState("#e11d2e");
-  const [logo, setLogo] = useState("💜"); // 0 welcome,1 features,2 setup,3 chat
+  const [logo, setLogo] = useState("💜");
+  const [userName, setUserName] = useState("");
+  const [nameDraft, setNameDraft] = useState(""); // 0 welcome,1 features,2 setup,3 chat
   const [facts, setFacts] = useState<string[]>([]);
   const listRef = useRef<FlatList<Msg>>(null);
   const busyRef = useRef(false);
@@ -78,15 +80,15 @@ export default function App() {
       }
       if (voice === "0") setVoiceOn(false);
       const prefs = await AsyncStorage.getItem("maya_prefs");
-      if (prefs) { try { const d=JSON.parse(prefs); if(d.lang) setLang(d.lang); if(d.theme) setTheme(d.theme); if(d.logo) setLogo(d.logo); if(d.voiceRate) setVoiceRate(d.voiceRate); if(d.voicePitch) setVoicePitch(d.voicePitch); setOnboard(3); } catch {} }
+      if (prefs) { try { const d=JSON.parse(prefs); if(d.lang) setLang(d.lang); if(d.theme) setTheme(d.theme); if(d.logo) setLogo(d.logo); if(d.voiceRate) setVoiceRate(d.voiceRate); if(d.voicePitch) setVoicePitch(d.voicePitch); if(d.userName){setUserName(d.userName); setOnboard(3);}  } catch {} }
     })();
   }, []);
 
   const savePrefs = useCallback(async (next: any = {}) => {
-    const d = { lang, theme, logo, voiceRate, voicePitch, ...next };
+    const d = { lang, theme, logo, voiceRate, voicePitch, userName, ...next };
     await AsyncStorage.setItem("maya_prefs", JSON.stringify(d));
-  }, [lang, theme, logo, voiceRate, voicePitch]);
-  const finishOnboard = useCallback(async () => { await savePrefs(); setOnboard(3); }, [savePrefs]);
+  }, [lang, theme, logo, voiceRate, voicePitch, userName]);
+  const finishOnboard = useCallback(async () => { const n=nameDraft.trim()||userName||"friend"; setUserName(n); await savePrefs({userName:n}); setOnboard(3); }, [savePrefs, nameDraft, userName]);
 
   const push = useCallback((role: Msg["role"], text: string) => {
     setMessages((m) => [...m, { id: `${Date.now()}-${Math.random()}`, role, text }]);
@@ -358,6 +360,7 @@ export default function App() {
           <Text style={styles.onSmall}>Meet Maya</Text>
           <Text style={styles.onTitle}>Smarter Days Begin with your Personal AI</Text>
           <Text style={styles.onSub}>Schedule, search, call and message — just by talking to Maya.</Text>
+          <TextInput style={{width:"100%",backgroundColor:"#3d0a10",color:"#fff",borderRadius:999,paddingHorizontal:20,paddingVertical:14,marginTop:24,borderWidth:1,borderColor:"#6b1220"}} value={nameDraft} onChangeText={setNameDraft} placeholder="Your name" placeholderTextColor="#d99aa4" />
           <View style={styles.onBtns}>
             <Pressable style={styles.onSkip} onPress={finishOnboard}><Text style={styles.onSkipText}>Skip</Text></Pressable>
             <Pressable style={styles.onPrimary} onPress={() => setOnboard(1)}><Text style={styles.onPrimaryText}>Get Started</Text></Pressable>
@@ -471,6 +474,9 @@ export default function App() {
           <View style={styles.modal}>
             <Text style={styles.modalTitle}>Maya settings {logo}</Text>
             <Text style={styles.modalText}>No key needed. Choose language, voice, theme and logo.</Text>
+            <Text style={styles.modalText}>Your name</Text>
+            <TextInput style={styles.keyInput} value={nameDraft} onChangeText={setNameDraft} placeholder={userName||"Your name"} placeholderTextColor="#d99aa4" />
+            <Pressable style={styles.saveBtn} onPress={async()=>{const n=nameDraft.trim(); if(n){setUserName(n); await savePrefs({userName:n});}}}><Text style={styles.saveText}>Save name</Text></Pressable>
             <Text style={styles.modalText}>Language</Text>
             <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
               {[["en-IN","English"],["ta-IN","Tamil"],["hi-IN","Hindi"],["te-IN","Telugu"],["ml-IN","Malayalam"],["kn-IN","Kannada"]].map(([code,name])=>(
