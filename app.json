@@ -3,7 +3,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#12081f"
+        "backgroundColor": "#ffffff"
       },
       "package": "com.pradeep.maya",
       "permissions": [
@@ -27,7 +27,8 @@
         {
           "contactsPermission": "Allow Maya to find contacts so you can call or WhatsApp them by name."
         }
-      ]
+      ],
+      "./maya-logo-plugin.js"
     ],
     "scheme": "maya",
     "slug": "maya-assistant",
@@ -37,7 +38,7 @@
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#12081f"
+      "backgroundColor": "#ffffff"
     }
   }
 }
