@@ -14,6 +14,7 @@ import {
   View,
   Image,
   ScrollView,
+  AppState,
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -51,6 +52,9 @@ export default function App() {
   const [wakeOn, setWakeOn] = useState(false);
   const wakeRef = useRef(false);
   const awaitingRef = useRef(false);
+  const recognizerRef = useRef(false);
+  const speakingRef = useRef(false);
+  const lastHeardRef = useRef({ text: "", at: 0 });
   const [voiceOn, setVoiceOn] = useState(true);
   const [apiKey, setApiKey] = useState("");
   const [keyDraft, setKeyDraft] = useState("");
@@ -80,12 +84,12 @@ export default function App() {
       }
       if (voice === "0") setVoiceOn(false);
       const prefs = await AsyncStorage.getItem("maya_prefs");
-      if (prefs) { try { const d=JSON.parse(prefs); if(d.lang) setLang(d.lang); if(d.theme) setTheme(d.theme); if(d.logo) setLogo(d.logo); if(d.voiceRate) setVoiceRate(d.voiceRate); if(d.voicePitch) setVoicePitch(d.voicePitch); if(d.userName){setUserName(d.userName); setOnboard(3);}  } catch {} }
+      if (prefs) { try { const d=JSON.parse(prefs); if(d.lang) setLang(d.lang); if(d.theme) setTheme(d.theme); if(d.logo) setLogo(d.logo); if(d.voiceRate) setVoiceRate(d.voiceRate); if(d.voicePitch) setVoicePitch(d.voicePitch); if(d.userName){setUserName(d.userName); setOnboard(3);} if(d.wakeOn){wakeRef.current=true; setWakeOn(true);}  } catch {} }
     })();
   }, []);
 
   const savePrefs = useCallback(async (next: any = {}) => {
-    const d = { lang, theme, logo, voiceRate, voicePitch, userName, ...next };
+    const d = { lang, theme, logo, voiceRate, voicePitch, userName, wakeOn: wakeRef.current, ...next };
     await AsyncStorage.setItem("maya_prefs", JSON.stringify(d));
   }, [lang, theme, logo, voiceRate, voicePitch, userName]);
   const finishOnboard = useCallback(async () => { const n=nameDraft.trim()||userName||"friend"; setUserName(n); await savePrefs({userName:n}); setOnboard(3); }, [savePrefs, nameDraft, userName]);
@@ -98,7 +102,10 @@ export default function App() {
   const speak = useCallback(
     (text: string) => {
       if (!voiceOn) return;
+      speakingRef.current = true;
+      try { ExpoSpeechRecognitionModule.stop(); } catch {}
       Speech.stop();
+      const resume = () => { speakingRef.current = false; if (wakeRef.current) setTimeout(() => { try { ExpoSpeechRecognitionModule.start({ lang, interimResults: true, continuous: true }); } catch {} }, 350); };
       const clean = text.replace(/[*#_`]/g, "");
       Speech.getAvailableVoicesAsync()
         .then((voices) => {
@@ -118,9 +125,10 @@ export default function App() {
             pitch: voicePitch,
             rate: voiceRate,
             voice: best && score(best) > 0 ? best.identifier : undefined,
+            onDone: resume, onStopped: resume, onError: resume,
           });
         })
-        .catch(() => Speech.speak(clean, { language: lang, pitch: voicePitch, rate: voiceRate }));
+        .catch(() => Speech.speak(clean, { language: lang, pitch: voicePitch, rate: voiceRate, onDone: resume, onStopped: resume, onError: resume }));
     },
     [voiceOn, lang, voicePitch, voiceRate]
   );
@@ -235,7 +243,16 @@ export default function App() {
           reply("Payments are blocked in Maya for your safety, friend. I can open your payment app, but you must pay yourself.");
           return;
         }
-        const openApp = lower.match(/^open\s+(.+)$/);
+        if (/^(come back|go back|back|veliya va|veliye va|close|exit|return)(\b|\s|$)/i.test(lower)) {
+          reply("I am here, friend. Tell me the next thing.");
+          return;
+        }
+        if (/^(stop listening|turn off|hey maya off|maya off)\b/i.test(lower)) {
+          wakeRef.current = false; setWakeOn(false); void savePrefs({ wakeOn: false });
+          reply("Hey Maya off, friend. Tap Enable when you want me again.");
+          return;
+        }
+        const openApp = lower.match(/^(?:open|launch|start)\s+(.+)$/);
         if (openApp) {
           const app = openApp[1].trim();
           const urls: Record<string,string> = {
@@ -264,16 +281,27 @@ export default function App() {
         setBusy(false);
       }
     },
-    [askGemini, facts, findContactPhone, messages, push, reply]
+    [askGemini, facts, findContactPhone, messages, push, reply, savePrefs]
   );
 
   const startWakeLoop = useCallback(() => {
-    if (!wakeRef.current) return;
+    if (!wakeRef.current || speakingRef.current || recognizerRef.current) return;
     try {
       ExpoSpeechRecognitionModule.start({ lang, interimResults: true, continuous: true });
-      setListening(true);
     } catch {}
-  }, []);
+  }, [lang]);
+
+  // Always-on: if recognition dies for any reason, restart it. Only the
+  // user tapping OFF (or saying "stop listening") turns Hey Maya off.
+  useEffect(() => {
+    const timer = setInterval(() => { if (wakeRef.current) startWakeLoop(); }, 2500);
+    const sub = AppState.addEventListener("change", (state) => {
+      // Coming back from Chrome/WhatsApp/etc: resume listening by itself,
+      // no need to tap Enable again.
+      if (state === "active" && wakeRef.current) setTimeout(startWakeLoop, 400);
+    });
+    return () => { clearInterval(timer); sub.remove(); };
+  }, [startWakeLoop]);
 
   useSpeechRecognitionEvent("result", (event: any) => {
     const transcript = event.results?.[0]?.transcript?.trim();
@@ -284,40 +312,40 @@ export default function App() {
       return;
     }
     const lower = transcript.toLowerCase();
-    if (awaitingRef.current) {
-      awaitingRef.current = false;
-      void handle(transcript);
-      return;
-    }
-    const m = lower.match(/(?:hey|hi|hello)?\s*(?:maya|maiya|mya)\b[,.! ]*(.*)/);
-    if (m) {
-      const command = (m[1] || "").trim();
-      if (command.length > 2) void handle(command);
-      else { awaitingRef.current = true; reply("Yes friend, I am listening."); }
-    }
+    const now = Date.now();
+    if (lastHeardRef.current.text === lower && now - lastHeardRef.current.at < 3000) return;
+    lastHeardRef.current = { text: lower, at: now };
+    if (speakingRef.current) return;
+    const m = lower.match(/^(?:hey|hi|hello)?\s*(?:maya|maiya|mya)\b[,.! ]*(.*)/);
+    const command = (m ? (m[1] || "") : transcript).trim();
+    if (command.length > 2) void handle(command);
+    else if (m) reply("Yes friend, I am listening. Tell me.");
   });
+  useSpeechRecognitionEvent("start", () => { recognizerRef.current = true; setListening(true); });
   useSpeechRecognitionEvent("end", () => {
-    setListening(false);
-    if (wakeRef.current) setTimeout(startWakeLoop, 600);
+    recognizerRef.current = false;
+    if (wakeRef.current) { setListening(true); setTimeout(startWakeLoop, 300); }
+    else setListening(false);
   });
   useSpeechRecognitionEvent("error", () => {
-    setListening(false);
-    if (wakeRef.current) setTimeout(startWakeLoop, 1000);
-    else reply("I could not hear that, friend. Check microphone permission and try again.");
+    recognizerRef.current = false;
+    // Never switch OFF on error: keep retrying while user left it ON.
+    if (wakeRef.current) { setListening(true); setTimeout(startWakeLoop, 700); }
+    else { setListening(false); reply("I could not hear that, friend. Check microphone permission and try again."); }
   });
 
   const toggleWake = useCallback(async () => {
     if (wakeRef.current) {
-      wakeRef.current = false; awaitingRef.current = false; setWakeOn(false);
+      wakeRef.current = false; awaitingRef.current = false; setWakeOn(false); void savePrefs({ wakeOn: false });
       ExpoSpeechRecognitionModule.stop(); setListening(false);
       return;
     }
     const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
     if (!perm.granted) { Alert.alert("Microphone needed", "Allow microphone so Hey Maya can listen, friend."); return; }
-    wakeRef.current = true; setWakeOn(true);
-    reply("Hey Maya is on, friend. Keep me open and say Hey Maya anytime.");
+    wakeRef.current = true; setWakeOn(true); void savePrefs({ wakeOn: true });
+    reply("Hey Maya is always on now, friend. Just tell me anything, no need to say Hey Maya every time.");
     setTimeout(startWakeLoop, 2500);
-  }, [reply, startWakeLoop]);
+  }, [reply, startWakeLoop, savePrefs]);
 
   const startListening = useCallback(async () => {
     const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
@@ -332,7 +360,7 @@ export default function App() {
       interimResults: false,
       continuous: false,
     });
-  }, []);
+  }, [lang]);
 
   const saveKey = useCallback(async () => {
     const key = keyDraft.trim();
