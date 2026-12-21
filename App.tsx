@@ -70,6 +70,8 @@ export default function App() {
   const [voiceId, setVoiceId] = useState("");
   const [voices, setVoices] = useState<any[]>([]);
   const [voiceScreen, setVoiceScreen] = useState(false);
+  const [listItems, setListItems] = useState<string[]>([]);
+  const [notes, setNotes] = useState<string[]>([]);
   const [nameDraft, setNameDraft] = useState(""); // 0 welcome,1 features,2 setup,3 chat
   const [facts, setFacts] = useState<string[]>([]);
   const listRef = useRef<FlatList<Msg>>(null);
@@ -87,6 +89,7 @@ export default function App() {
         try { setFacts(JSON.parse(savedFacts)); } catch {}
       }
       if (voice === "0") setVoiceOn(false);
+      try { const l = await AsyncStorage.getItem("maya_list"); if (l) setListItems(JSON.parse(l)); const n = await AsyncStorage.getItem("maya_notes"); if (n) setNotes(JSON.parse(n)); } catch {}
       const prefs = await AsyncStorage.getItem("maya_prefs");
       if (prefs) { try { const d=JSON.parse(prefs); if(d.lang) setLang(d.lang); if(d.theme) setTheme(d.theme); if(d.logo) setLogo(d.logo); if(d.voiceRate) setVoiceRate(d.voiceRate); if(d.voicePitch) setVoicePitch(d.voicePitch); if(d.userName){setUserName(d.userName); setOnboard(3);} if(d.wakeOn){wakeRef.current=true; setWakeOn(true);} if(d.voiceId) setVoiceId(d.voiceId);  } catch {} }
     })();
@@ -285,6 +288,70 @@ export default function App() {
           await Linking.openURL(`https://www.google.com/search?q=${encodeURIComponent(search[1])}`);
           return;
         }
+        // ---- Alexa / Google Assistant style skills ----
+        const timerM = lower.match(/^(?:set )?(?:a )?timer (?:for )?(\d+)\s*(minute|minutes|min|second|seconds|sec)/);
+        const remindM = text.match(/^remind me in (\d+)\s*(minute|minutes|min|hour|hours)\s*(?:to\s+)?(.*)/i);
+        if (timerM || remindM) {
+          const m = (timerM || remindM)!;
+          const n = parseInt(m[1], 10);
+          const ms = /hour/.test(m[2]) ? n * 3600000 : /sec/.test(m[2]) ? n * 1000 : n * 60000;
+          const what = remindM ? (remindM[3] || "your reminder") : "timer finished";
+          reply(remindM ? `OK friend, I will remind you in ${n} ${m[2]}: ${what}. Keep Maya open.` : `Timer set for ${n} ${m[2]}, friend.`);
+          setTimeout(() => reply(`⏰ ${what}, friend!`), ms);
+          return;
+        }
+        const addList = text.match(/^add\s+(.+?)\s+to (?:my )?(?:shopping |to-?do )?list/i);
+        if (addList) {
+          const next = [...listItems, addList[1].trim()];
+          setListItems(next); await AsyncStorage.setItem("maya_list", JSON.stringify(next));
+          reply(`Added ${addList[1].trim()} to your list, friend. ${next.length} item(s) total.`);
+          return;
+        }
+        if (/^(show|read|what is on|what's on) (my )?(shopping |to-?do )?list/i.test(lower)) {
+          reply(listItems.length ? `Your list, friend: ${listItems.join(", ")}.` : "Your list is empty, friend. Say add milk to my list.");
+          return;
+        }
+        if (/^clear (my )?list/i.test(lower)) {
+          setListItems([]); await AsyncStorage.setItem("maya_list", "[]");
+          reply("List cleared, friend."); return;
+        }
+        const noteM = text.match(/^(?:note|take a note)(?: that)?\s+(.+)/i);
+        if (noteM) {
+          const next = [...notes, noteM[1].trim()];
+          setNotes(next); await AsyncStorage.setItem("maya_notes", JSON.stringify(next));
+          reply(`Note saved, friend: ${noteM[1].trim()}`); return;
+        }
+        if (/^(show|read) (my )?notes/i.test(lower)) {
+          reply(notes.length ? `Your notes, friend: ${notes.join(". ")}.` : "No notes yet, friend."); return;
+        }
+        if (/^(good morning|morning briefing|daily briefing|briefing)\b/i.test(lower)) {
+          const now = new Date();
+          reply(`Good morning ${userName || "friend"}! It is ${now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} on ${now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}. ${listItems.length ? `Your list has ${listItems.length} item(s): ${listItems.join(", ")}.` : "Your list is empty."} Say search latest news for headlines, or ask me anything.`);
+          return;
+        }
+        if (/^good night\b/i.test(lower)) { reply(`Good night ${userName || "friend"}. Sleep well, I will be here tomorrow.`); return; }
+        if (/^(tell me a joke|joke)\b/i.test(lower)) {
+          const jokes = ["Why did the phone go to the doctor? It had a virus!", "Why do programmers prefer dark mode? Because light attracts bugs!", "What did one wall say to the other? I will meet you at the corner!"];
+          reply(jokes[Math.floor(Math.random() * jokes.length)]); return;
+        }
+        if (/flip a coin/i.test(lower)) { reply(Math.random() < 0.5 ? "Heads, friend!" : "Tails, friend!"); return; }
+        if (/roll (a )?dice/i.test(lower)) { reply(`You rolled ${1 + Math.floor(Math.random() * 6)}, friend!`); return; }
+        const calc = lower.match(/^(?:calculate|what is|what's)\s+([\d\s+\-*/.()]+)$/);
+        if (calc && /[+\-*/]/.test(calc[1])) {
+          try { const v = Function(`"use strict"; return (${calc[1]})`)(); reply(`${calc[1].trim()} = ${v}, friend.`); } catch { reply("I could not calculate that, friend."); }
+          return;
+        }
+        const nav = text.match(/^(?:navigate|directions) to\s+(.+)/i);
+        if (nav) { reply(`Opening directions to ${nav[1]}, friend.`); await Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(nav[1])}`); return; }
+        const smsM = text.match(/^(?:sms|text)\s+(.+?)\s+(?:saying|that|:)\s+(.+)/i);
+        if (smsM) {
+          const phone = await findContactPhone(smsM[1].trim());
+          if (!phone) { reply(`I could not find a number for ${smsM[1]}, friend.`); return; }
+          reply(`Opening SMS for ${smsM[1]}, friend. Tap send.`);
+          await Linking.openURL(`sms:${phone}?body=${encodeURIComponent(smsM[2])}`); return;
+        }
+        if (/^(what time|time now|current time)/i.test(lower)) { reply(`It is ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, friend.`); return; }
+        if (/^(what.*date|today.*date|what day)/i.test(lower)) { reply(`Today is ${new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" })}, friend.`); return; }
         const answer = await askGemini(text, messages);
         reply(answer);
       } catch (e: any) {
@@ -294,7 +361,7 @@ export default function App() {
         setBusy(false);
       }
     },
-    [askGemini, facts, findContactPhone, messages, push, reply, savePrefs]
+    [askGemini, facts, findContactPhone, messages, push, reply, savePrefs, listItems, notes, userName]
   );
 
   const startWakeLoop = useCallback(() => {
@@ -504,7 +571,7 @@ export default function App() {
         <Pressable style={[styles.chip, wakeOn && styles.chipOn]} onPress={toggleWake}>
           <Text style={styles.chipText}>{wakeOn ? "◉ Hey Maya ON" : "◎ Enable Hey Maya"}</Text>
         </Pressable>
-        {["Search latest news", "Who are you?", "Open YouTube", "Remember that I am friend"].map((c) => (
+        {["Good morning", "Open Chrome", "Tell me a joke", "Show my list", "Search latest news"].map((c) => (
           <Pressable key={c} style={styles.chip} onPress={() => void handle(c)}>
             <Text style={styles.chipText}>{c}</Text>
           </Pressable>
