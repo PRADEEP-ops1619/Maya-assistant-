@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#12081f"
+      },
+      "package": "com.pradeep.maya",
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_CONTACTS",
+        "android.permission.CALL_PHONE"
+      ]
+    },
+    "name": "Maya",
+    "orientation": "portrait",
+    "plugins": [
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Maya to use your microphone for voice commands.",
+          "speechRecognitionPermission": "Allow Maya to recognize your speech."
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Allow Maya to find contacts so you can call or WhatsApp them by name."
+        }
+      ]
+    ],
+    "scheme": "maya",
+    "slug": "maya-assistant",
+    "userInterfaceStyle": "dark",
+    "version": "1.0.0",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#12081f"
+    }
+  }
+}

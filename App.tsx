@@ -1,0 +1,612 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  KeyboardAvoidingView,
+  Linking,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  Image,
+  ScrollView,
+} from "react-native";
+import { StatusBar } from "expo-status-bar";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Speech from "expo-speech";
+import * as Contacts from "expo-contacts";
+import {
+  ExpoSpeechRecognitionModule,
+  useSpeechRecognitionEvent,
+} from "expo-speech-recognition";
+
+type Msg = { id: string; role: "user" | "maya"; text: string };
+
+const MODEL = "gemini-3.5-flash-lite";
+const KEY_STORE = "maya_gemini_key";
+const FACTS_STORE = "maya_facts";
+const VOICE_STORE = "maya_voice_on";
+
+const SYSTEM = `You are Maya, a personal AI assistant on friend's Android phone. Be warm, sharp and brief because replies may be spoken aloud: 1-3 short sentences unless asked for detail. Address the user as friend. If friend tells you a durable fact about himself, acknowledge it naturally. Never claim you sent a WhatsApp message or made a call yourself; the app opens WhatsApp/dialer and friend taps send/call.`;
+
+function cleanPhone(raw: string): string {
+  return raw.replace(/[^\d+]/g, "");
+}
+
+export default function App() {
+  const [messages, setMessages] = useState<Msg[]>([
+    {
+      id: "hello",
+      role: "maya",
+      text: "Hello friend, I am Maya. Ask me anything, say “search…”, “call…”, or “WhatsApp…”",
+    },
+  ]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [wakeOn, setWakeOn] = useState(false);
+  const wakeRef = useRef(false);
+  const awaitingRef = useRef(false);
+  const [voiceOn, setVoiceOn] = useState(true);
+  const [apiKey, setApiKey] = useState("");
+  const [keyDraft, setKeyDraft] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [onboard, setOnboard] = useState(0); // 0 welcome,1 features,2 setup,3 chat
+  const [facts, setFacts] = useState<string[]>([]);
+  const listRef = useRef<FlatList<Msg>>(null);
+  const busyRef = useRef(false);
+
+  useEffect(() => {
+    (async () => {
+      const [key, savedFacts, voice] = await Promise.all([
+        AsyncStorage.getItem(KEY_STORE),
+        AsyncStorage.getItem(FACTS_STORE),
+        AsyncStorage.getItem(VOICE_STORE),
+      ]);
+      if (key) setApiKey(key);
+      else setSettingsOpen(true);
+      if (savedFacts) {
+        try { setFacts(JSON.parse(savedFacts)); } catch {}
+      }
+      if (voice === "0") setVoiceOn(false);
+    })();
+  }, []);
+
+  const push = useCallback((role: Msg["role"], text: string) => {
+    setMessages((m) => [...m, { id: `${Date.now()}-${Math.random()}`, role, text }]);
+    setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
+  }, []);
+
+  const speak = useCallback(
+    (text: string) => {
+      if (!voiceOn) return;
+      Speech.stop();
+      const clean = text.replace(/[*#_`]/g, "");
+      Speech.getAvailableVoicesAsync()
+        .then((voices) => {
+          const femaleNames = ["female", "woman", "zira", "samantha", "veena", "lekha", "priya", "heera", "kalpana", "neerja", "aria", "jenny", "google uk english female", "en-in-x-ene", "en-in-x-enc"];
+          const score = (v: any) => {
+            const id = `${v.identifier || ""} ${v.name || ""}`.toLowerCase();
+            let n = 0;
+            if ((v.language || "").toLowerCase().startsWith("en-in")) n += 4;
+            else if ((v.language || "").toLowerCase().startsWith("en")) n += 2;
+            if (femaleNames.some((f) => id.includes(f))) n += 5;
+            if (id.includes("male") && !id.includes("female")) n -= 5;
+            return n;
+          };
+          const best = [...voices].sort((a, b) => score(b) - score(a))[0];
+          Speech.speak(clean, {
+            language: "en-IN",
+            pitch: 1.18,
+            rate: 0.94,
+            voice: best && score(best) > 0 ? best.identifier : undefined,
+          });
+        })
+        .catch(() => Speech.speak(clean, { language: "en-IN", pitch: 1.18, rate: 0.94 }));
+    },
+    [voiceOn]
+  );
+
+  const reply = useCallback(
+    (text: string) => {
+      push("maya", text);
+      speak(text);
+    },
+    [push, speak]
+  );
+
+  const findContactPhone = useCallback(async (nameOrNumber: string): Promise<string | null> => {
+    const digits = cleanPhone(nameOrNumber);
+    if (digits.replace("+", "").length >= 7) return digits;
+    const perm = await Contacts.requestPermissionsAsync();
+    if (perm.status !== "granted") return null;
+    const { data } = await Contacts.getContactsAsync({
+      fields: [Contacts.Fields.PhoneNumbers],
+      name: nameOrNumber.trim(),
+    });
+    const wanted = nameOrNumber.trim().toLowerCase();
+    const match =
+      data.find((c) => c.name?.toLowerCase() === wanted) ||
+      data.find((c) => c.name?.toLowerCase().includes(wanted)) ||
+      data[0];
+    const number = match?.phoneNumbers?.[0]?.number;
+    return number ? cleanPhone(number) : null;
+  }, []);
+
+  const askGemini = useCallback(
+    async (text: string, history: Msg[]): Promise<string> => {
+      if (!apiKey) {
+        setSettingsOpen(true);
+        return "friend, please add your Gemini API key in settings first. It stays only on this phone.";
+      }
+      const wantsSearch = /^(search|google|look up|find)\b/i.test(text.trim()) ||
+        /\b(latest|today|news|price of|weather)\b/i.test(text);
+      const contents = [
+        ...history.slice(-8).map((m) => ({
+          role: m.role === "maya" ? "model" : "user",
+          parts: [{ text: m.text }],
+        })),
+        { role: "user", parts: [{ text }] },
+      ];
+      const body: any = {
+        systemInstruction: {
+          parts: [
+            {
+              text:
+                SYSTEM +
+                (facts.length ? `\n\nFacts about friend:\n${facts.map((f) => `- ${f}`).join("\n")}` : "") +
+                `\n\nCurrent date/time: ${new Date().toString()}`,
+            },
+          ],
+        },
+        contents,
+        generationConfig: { maxOutputTokens: 500, temperature: 0.7 },
+      };
+      if (wantsSearch) body.tools = [{ google_search: {} }];
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify(body),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error?.message || `Gemini failed (${res.status})`);
+      const parts = data.candidates?.[0]?.content?.parts || [];
+      return parts.map((p: any) => p.text || "").join("").trim() || "Done, friend.";
+    },
+    [apiKey, facts]
+  );
+
+  const handle = useCallback(
+    async (raw: string) => {
+      const text = raw.trim();
+      if (!text || busyRef.current) return;
+      busyRef.current = true;
+      setBusy(true);
+      push("user", text);
+      try {
+        const lower = text.toLowerCase();
+
+        const remember = text.match(/^remember(?: that)?\s+(.+)/i);
+        if (remember) {
+          const fact = remember[1].trim();
+          const next = [...facts, fact];
+          setFacts(next);
+          await AsyncStorage.setItem(FACTS_STORE, JSON.stringify(next));
+          reply(`Remembered, friend: ${fact}`);
+          return;
+        }
+
+        const call = text.match(/^call\s+(.+)/i);
+        if (call) {
+          const who = call[1].replace(/[.!?]+$/, "").trim();
+          const phone = await findContactPhone(who);
+          if (!phone) {
+            reply(`I could not find a number for ${who}, friend. Try “call” followed by the number.`);
+            return;
+          }
+          reply(`Opening the dialer for ${who}, friend. Tap call to connect.`);
+          await Linking.openURL(`tel:${phone}`);
+          return;
+        }
+
+        const wa = text.match(/^(?:whatsapp|message on whatsapp)\s+(.+?)(?:\s+(?:saying|that|:)\s+(.+))?$/i);
+        if (wa) {
+          const who = wa[1].trim();
+          const message = (wa[2] || "").trim();
+          const phone = await findContactPhone(who);
+          if (!phone) {
+            reply(`I could not find a WhatsApp number for ${who}, friend. Try the full number with country code.`);
+            return;
+          }
+          const intl = phone.startsWith("+") ? phone.slice(1) : phone.length === 10 ? `91${phone}` : phone;
+          reply(`Opening WhatsApp for ${who}, friend. Your message is typed — tap send.`);
+          await Linking.openURL(
+            `https://wa.me/${intl}${message ? `?text=${encodeURIComponent(message)}` : ""}`
+          );
+          return;
+        }
+
+        if (/^open\s+youtube/i.test(lower)) {
+          reply("Opening YouTube, friend.");
+          await Linking.openURL("https://www.youtube.com");
+          return;
+        }
+        if (/^open\s+whatsapp/i.test(lower)) {
+          reply("Opening WhatsApp, friend.");
+          await Linking.openURL("whatsapp://send").catch(() => Linking.openURL("https://wa.me/"));
+          return;
+        }
+
+        const answer = await askGemini(text, messages);
+        reply(answer);
+      } catch (e: any) {
+        reply(`Sorry friend, that failed: ${e?.message || e}`);
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
+      }
+    },
+    [askGemini, facts, findContactPhone, messages, push, reply]
+  );
+
+  const startWakeLoop = useCallback(() => {
+    if (!wakeRef.current) return;
+    try {
+      ExpoSpeechRecognitionModule.start({ lang: "en-IN", interimResults: true, continuous: true });
+      setListening(true);
+    } catch {}
+  }, []);
+
+  useSpeechRecognitionEvent("result", (event: any) => {
+    const transcript = event.results?.[0]?.transcript?.trim();
+    if (!event.isFinal || !transcript) return;
+    if (!wakeRef.current) {
+      setListening(false);
+      void handle(transcript);
+      return;
+    }
+    const lower = transcript.toLowerCase();
+    if (awaitingRef.current) {
+      awaitingRef.current = false;
+      void handle(transcript);
+      return;
+    }
+    const m = lower.match(/(?:hey|hi|hello)?\s*(?:maya|maiya|mya)\b[,.! ]*(.*)/);
+    if (m) {
+      const command = (m[1] || "").trim();
+      if (command.length > 2) void handle(command);
+      else { awaitingRef.current = true; reply("Yes friend, I am listening."); }
+    }
+  });
+  useSpeechRecognitionEvent("end", () => {
+    setListening(false);
+    if (wakeRef.current) setTimeout(startWakeLoop, 600);
+  });
+  useSpeechRecognitionEvent("error", () => {
+    setListening(false);
+    if (wakeRef.current) setTimeout(startWakeLoop, 1000);
+    else reply("I could not hear that, friend. Check microphone permission and try again.");
+  });
+
+  const toggleWake = useCallback(async () => {
+    if (wakeRef.current) {
+      wakeRef.current = false; awaitingRef.current = false; setWakeOn(false);
+      ExpoSpeechRecognitionModule.stop(); setListening(false);
+      return;
+    }
+    const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+    if (!perm.granted) { Alert.alert("Microphone needed", "Allow microphone so Hey Maya can listen, friend."); return; }
+    wakeRef.current = true; setWakeOn(true);
+    reply("Hey Maya is on, friend. Keep me open and say Hey Maya anytime.");
+    setTimeout(startWakeLoop, 2500);
+  }, [reply, startWakeLoop]);
+
+  const startListening = useCallback(async () => {
+    const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert("Microphone needed", "Allow microphone permission so Maya can hear you, friend.");
+      return;
+    }
+    Speech.stop();
+    setListening(true);
+    ExpoSpeechRecognitionModule.start({
+      lang: "en-IN",
+      interimResults: false,
+      continuous: false,
+    });
+  }, []);
+
+  const saveKey = useCallback(async () => {
+    const key = keyDraft.trim();
+    if (!key) return;
+    await AsyncStorage.setItem(KEY_STORE, key);
+    setApiKey(key);
+    setKeyDraft("");
+    setSettingsOpen(false);
+    reply("Key saved on this phone only, friend. Maya is ready.");
+  }, [keyDraft, reply]);
+
+  const toggleVoice = useCallback(async () => {
+    const next = !voiceOn;
+    setVoiceOn(next);
+    await AsyncStorage.setItem(VOICE_STORE, next ? "1" : "0");
+    if (!next) Speech.stop();
+  }, [voiceOn]);
+
+  if (onboard < 3) {
+    return (
+      <View style={styles.onRoot}>
+        <StatusBar style="dark" />
+        {onboard === 0 && (<>
+          <Image source={require("./assets/mascot.png")} style={styles.mascotBig} />
+          <Text style={styles.onSmall}>Less work. More results</Text>
+          <Text style={styles.onTitle}>Your AI does the work.</Text>
+          <Text style={styles.onSub}>Schedule, search, call and message — just by talking to Maya.</Text>
+          <View style={styles.onBtns}>
+            <Pressable style={styles.onSkip} onPress={() => setOnboard(3)}><Text style={styles.onSkipText}>Skip</Text></Pressable>
+            <Pressable style={styles.onPrimary} onPress={() => setOnboard(1)}><Text style={styles.onPrimaryText}>Get Started</Text></Pressable>
+          </View>
+        </>)}
+        {onboard === 1 && (<>
+          <Image source={require("./assets/mascot.png")} style={styles.mascotSmall} />
+          <Text style={styles.onTitle2}>Your AI Assistant</Text>
+          <Text style={styles.onSub}>Choose what you'd like help with.</Text>
+          <View style={styles.grid}>
+            {[["🎙️","Voice Assistant","Say Hey Maya, hands-free"],["🔍","Research","Quick answers, live search"],["📞","Calling","Call anyone by name"],["💬","WhatsApp","Messages typed for you"],["🧠","Memory","Maya remembers facts"],["⏰","Reminders","Never miss a follow-up"]].map(([i,a,b])=>(
+              <View key={a} style={styles.card}><Text style={styles.cardIcon}>{i}</Text><Text style={styles.cardTitle}>{a}</Text><Text style={styles.cardSub}>{b}</Text></View>
+            ))}
+          </View>
+          <Pressable style={styles.onPrimaryWide} onPress={() => setOnboard(2)}><Text style={styles.onPrimaryText}>Continue</Text></Pressable>
+        </>)}
+        {onboard === 2 && (<>
+          <Image source={require("./assets/mascot.png")} style={styles.mascotMid} />
+          <Text style={styles.onSub}>Here's what I can do for you</Text>
+          {[["First, let's personalise your AI","Tell Maya about yourself — she remembers"],["Just talk to me","Text or voice, whatever's easier"],["I'll write it for you","Need to message someone? Just ask"]].map(([a,b])=>(
+            <View key={a} style={styles.rowCard}><Text style={styles.cardTitle}>{a}</Text><Text style={styles.cardSub}>{b}</Text></View>
+          ))}
+          <Pressable style={styles.onPrimaryWide} onPress={() => setOnboard(3)}><Text style={styles.onPrimaryText}>Let's set you up</Text></Pressable>
+        </>)}
+      </View>
+    );
+  }
+
+  return (
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
+      <StatusBar style="light" />
+      <View style={styles.header}>
+        <View style={styles.orb}><Text style={styles.orbText}>M</Text></View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.title}>Maya</Text>
+          <Text style={styles.subtitle}>
+            {wakeOn ? "Hey Maya ON — hands-free" : listening ? "Listening, friend…" : busy ? "Thinking…" : "Your personal AI assistant"}
+          </Text>
+        </View>
+        <Pressable style={styles.iconBtn} onPress={toggleVoice}>
+          <Text style={styles.iconText}>{voiceOn ? "🔊" : "🔇"}</Text>
+        </Pressable>
+        <Pressable style={styles.iconBtn} onPress={() => setSettingsOpen(true)}>
+          <Text style={styles.iconText}>⚙️</Text>
+        </Pressable>
+      </View>
+
+      <FlatList
+        ref={listRef}
+        data={messages}
+        keyExtractor={(m) => m.id}
+        contentContainerStyle={styles.list}
+        renderItem={({ item }) => (
+          <View style={[styles.bubble, item.role === "user" ? styles.user : styles.maya]}>
+            <Text style={styles.bubbleText}>{item.text}</Text>
+          </View>
+        )}
+        onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
+      />
+
+      {busy && <ActivityIndicator color="#c084fc" style={{ marginBottom: 6 }} />}
+
+      <View style={styles.chips}>
+        <Pressable style={[styles.chip, wakeOn && styles.chipOn]} onPress={toggleWake}>
+          <Text style={styles.chipText}>{wakeOn ? "◉ Hey Maya ON" : "◎ Enable Hey Maya"}</Text>
+        </Pressable>
+        {["Search latest news", "Who are you?", "Open YouTube", "Remember that I am friend"].map((c) => (
+          <Pressable key={c} style={styles.chip} onPress={() => void handle(c)}>
+            <Text style={styles.chipText}>{c}</Text>
+          </Pressable>
+        ))}
+      </View>
+
+      <View style={styles.composer}>
+        <Pressable
+          style={[styles.mic, listening && styles.micOn]}
+          onPress={listening ? () => ExpoSpeechRecognitionModule.stop() : startListening}
+        >
+          <Text style={styles.micText}>🎙️</Text>
+        </Pressable>
+        <TextInput
+          style={styles.input}
+          value={input}
+          onChangeText={setInput}
+          placeholder="Message Maya, friend…"
+          placeholderTextColor="#8b7fa8"
+          multiline
+          onSubmitEditing={() => {
+            const t = input;
+            setInput("");
+            void handle(t);
+          }}
+        />
+        <Pressable
+          style={styles.send}
+          onPress={() => {
+            const t = input;
+            setInput("");
+            void handle(t);
+          }}
+        >
+          <Text style={styles.sendText}>↑</Text>
+        </Pressable>
+      </View>
+
+      <Modal visible={settingsOpen} transparent animationType="slide">
+        <View style={styles.modalWrap}>
+          <View style={styles.modal}>
+            <Text style={styles.modalTitle}>Maya settings</Text>
+            <Text style={styles.modalText}>
+              Paste your Gemini API key. It is stored only on this phone, never in the app code or GitHub.
+            </Text>
+            <TextInput
+              style={styles.keyInput}
+              value={keyDraft}
+              onChangeText={setKeyDraft}
+              placeholder={apiKey ? "Key saved — paste to replace" : "Gemini API key"}
+              placeholderTextColor="#8b7fa8"
+              autoCapitalize="none"
+              autoCorrect={false}
+              secureTextEntry
+            />
+            <Pressable style={styles.saveBtn} onPress={saveKey}>
+              <Text style={styles.saveText}>Save key</Text>
+            </Pressable>
+            <Pressable onPress={() => setSettingsOpen(false)}>
+              <Text style={styles.closeText}>Close</Text>
+            </Pressable>
+            {!!facts.length && (
+              <Text style={styles.modalText}>Memory: {facts.length} fact(s) saved on this phone.</Text>
+            )}
+          </View>
+        </View>
+      </Modal>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  onRoot: { flex: 1, backgroundColor: "#f4f1fb", alignItems: "center", padding: 24, paddingTop: 56 },
+  mascotBig: { width: 300, height: 300, borderRadius: 150 },
+  mascotSmall: { width: 150, height: 150, borderRadius: 75 },
+  mascotMid: { width: 210, height: 210, borderRadius: 105 },
+  onSmall: { color: "#7a6f96", marginTop: 28 },
+  onTitle: { color: "#1b1230", fontSize: 32, fontWeight: "800", textAlign: "center", marginTop: 8 },
+  onTitle2: { color: "#1b1230", fontSize: 26, fontWeight: "800", marginTop: 16 },
+  onSub: { color: "#7a6f96", fontSize: 15, textAlign: "center", marginTop: 10, lineHeight: 22 },
+  onBtns: { flexDirection: "row", gap: 12, marginTop: 36, width: "100%" },
+  onSkip: { flex: 1, backgroundColor: "#e9e4f8", borderRadius: 999, paddingVertical: 16, alignItems: "center" },
+  onSkipText: { color: "#3b2a63", fontWeight: "600" },
+  onPrimary: { flex: 1, backgroundColor: "#7c3aed", borderRadius: 999, paddingVertical: 16, alignItems: "center" },
+  onPrimaryWide: { width: "100%", backgroundColor: "#7c3aed", borderRadius: 999, paddingVertical: 16, alignItems: "center", marginTop: 24 },
+  onPrimaryText: { color: "#fff", fontWeight: "700", fontSize: 16 },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 24, justifyContent: "center" },
+  card: { width: "30%", backgroundColor: "#fff", borderRadius: 18, padding: 12, alignItems: "center" },
+  cardIcon: { fontSize: 22 },
+  cardTitle: { color: "#1b1230", fontWeight: "700", fontSize: 13, textAlign: "center", marginTop: 6 },
+  cardSub: { color: "#7a6f96", fontSize: 11, textAlign: "center", marginTop: 4, lineHeight: 15 },
+  rowCard: { width: "100%", backgroundColor: "#fff", borderRadius: 18, padding: 16, marginTop: 12, borderWidth: 1, borderColor: "#e6def7" },
+  root: { flex: 1, backgroundColor: "#f4f1fb" },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingTop: 52,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#e6def7",
+  },
+  orb: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: "#a855f7",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: "#d8b4fe",
+    shadowColor: "#c084fc",
+    shadowOpacity: 0.9,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  orbText: { color: "#1b1230", fontSize: 24, fontWeight: "800" },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 12, paddingBottom: 4 },
+  chip: { backgroundColor: "#ffffff", borderColor: "#e6def7", borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
+  chipText: { color: "#5b21b6", fontSize: 13 },
+  chipOn: { backgroundColor: "#7c3aed", borderColor: "#c084fc" },
+  title: { color: "#1b1230", fontSize: 24, fontWeight: "700" },
+  subtitle: { color: "#7a6f96", fontSize: 13 },
+  iconBtn: { padding: 8 },
+  iconText: { fontSize: 20 },
+  list: { padding: 16, gap: 10 },
+  bubble: { maxWidth: "86%", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 },
+  user: { alignSelf: "flex-end", backgroundColor: "#ddd0fb", borderBottomRightRadius: 4 },
+  maya: { alignSelf: "flex-start", backgroundColor: "#ffffff", borderBottomLeftRadius: 4 },
+  bubbleText: { color: "#1b1230", fontSize: 16, lineHeight: 22 },
+  composer: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 10,
+    padding: 12,
+    borderTopWidth: 1,
+    borderTopColor: "#e6def7",
+  },
+  mic: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: "#ffffff",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  micOn: { backgroundColor: "#dc2626" },
+  micText: { fontSize: 21 },
+  input: {
+    flex: 1,
+    minHeight: 48,
+    maxHeight: 120,
+    borderRadius: 24,
+    backgroundColor: "#ffffff",
+    color: "#fff",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    fontSize: 16,
+  },
+  send: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: "#a855f7",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sendText: { color: "#1b1230", fontSize: 24, fontWeight: "700" },
+  modalWrap: { flex: 1, backgroundColor: "rgba(0,0,0,0.65)", justifyContent: "flex-end" },
+  modal: {
+    backgroundColor: "#ffffff",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 22,
+    gap: 14,
+  },
+  modalTitle: { color: "#fff", fontSize: 22, fontWeight: "700" },
+  modalText: { color: "#7a6f96", fontSize: 14, lineHeight: 20 },
+  keyInput: {
+    backgroundColor: "#f4f1fb",
+    color: "#fff",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    fontSize: 15,
+  },
+  saveBtn: { backgroundColor: "#a855f7", borderRadius: 14, paddingVertical: 14, alignItems: "center" },
+  saveText: { color: "#fff", fontWeight: "700", fontSize: 16 },
+  closeText: { color: "#c084fc", textAlign: "center", paddingVertical: 4 },
+});
