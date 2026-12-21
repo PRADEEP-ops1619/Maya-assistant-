@@ -203,13 +203,14 @@ export default function App() {
           message: text,
           history: history.slice(-6).map((m) => ({ role: m.role === "maya" ? "assistant" : "user", text: m.text })),
           facts,
+          userName: userName || "friend",
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || `Maya server failed (${res.status})`);
       return (data.reply || "Done, friend.").trim();
     },
-    [facts]
+    [facts, userName]
   );
 
   const handle = useCallback(
