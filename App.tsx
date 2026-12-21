@@ -72,6 +72,9 @@ export default function App() {
   const [voiceScreen, setVoiceScreen] = useState(false);
   const [listItems, setListItems] = useState<string[]>([]);
   const [notes, setNotes] = useState<string[]>([]);
+  const [tab, setTab] = useState<"chat"|"tasks"|"memory"|"discover">("chat");
+  const [goals, setGoals] = useState<string[]>([]);
+  const [goalDraft, setGoalDraft] = useState("");
   const [nameDraft, setNameDraft] = useState(""); // 0 welcome,1 features,2 setup,3 chat
   const [facts, setFacts] = useState<string[]>([]);
   const listRef = useRef<FlatList<Msg>>(null);
@@ -89,7 +92,7 @@ export default function App() {
         try { setFacts(JSON.parse(savedFacts)); } catch {}
       }
       if (voice === "0") setVoiceOn(false);
-      try { const l = await AsyncStorage.getItem("maya_list"); if (l) setListItems(JSON.parse(l)); const n = await AsyncStorage.getItem("maya_notes"); if (n) setNotes(JSON.parse(n)); } catch {}
+      try { const l = await AsyncStorage.getItem("maya_list"); if (l) setListItems(JSON.parse(l)); const n = await AsyncStorage.getItem("maya_notes"); if (n) setNotes(JSON.parse(n)); const g = await AsyncStorage.getItem("maya_goals"); if (g) setGoals(JSON.parse(g)); } catch {}
       const prefs = await AsyncStorage.getItem("maya_prefs");
       if (prefs) { try { const d=JSON.parse(prefs); if(d.lang) setLang(d.lang); if(d.theme) setTheme(d.theme); if(d.logo) setLogo(d.logo); if(d.voiceRate) setVoiceRate(d.voiceRate); if(d.voicePitch) setVoicePitch(d.voicePitch); if(d.userName){setUserName(d.userName); setOnboard(3);} if(d.wakeOn){wakeRef.current=true; setWakeOn(true);} if(d.voiceId) setVoiceId(d.voiceId);  } catch {} }
     })();
@@ -505,7 +508,7 @@ export default function App() {
     >
       <StatusBar style="light" />
       <View style={styles.header}>
-        <View style={styles.orb}><Text style={styles.orbText}>M</Text></View>
+        <Image source={{ uri: MASCOT }} style={styles.headerRobot} />
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>Maya</Text>
           <Text style={styles.subtitle}>
@@ -520,6 +523,7 @@ export default function App() {
         </Pressable>
       </View>
 
+      {tab === "chat" && (<>
       <FlatList
         ListHeaderComponent={(
           <View>
@@ -610,6 +614,71 @@ export default function App() {
         </Pressable>
       </View>
 
+      </>)}
+
+      {tab === "tasks" && (
+        <ScrollView style={styles.panel} contentContainerStyle={{ padding: 18, paddingBottom: 30 }}>
+          <Text style={styles.helloName}>Goals &amp; Tasks</Text>
+          <Text style={styles.panelSub}>Like Muse Goals: tell Maya what you are working towards, she keeps track.</Text>
+          <View style={{ flexDirection: "row", gap: 8, marginVertical: 14 }}>
+            <TextInput style={[styles.keyInput, { flex: 1 }]} value={goalDraft} onChangeText={setGoalDraft} placeholder="New goal, e.g. Learn English" placeholderTextColor="#d99aa4" />
+            <Pressable style={styles.planBtn} onPress={async () => { const t = goalDraft.trim(); if (!t) return; const next = [...goals, t]; setGoals(next); setGoalDraft(""); await AsyncStorage.setItem("maya_goals", JSON.stringify(next)); reply(`Goal saved, friend: ${t}. I will help you with it.`); }}><Text style={styles.planBtnText}>Add</Text></Pressable>
+          </View>
+          {goals.map((g, i) => (
+            <Pressable key={i} style={styles.historyRow} onPress={() => { setTab("chat"); void handle(`Help me make progress on my goal: ${g}`); }}>
+              <Text style={styles.historyText}>🎯 {g}</Text><Text style={styles.historyArrow}>→</Text>
+            </Pressable>
+          ))}
+          {!goals.length && <Text style={styles.panelSub}>No goals yet. Add your first goal above.</Text>}
+          <Text style={styles.sectionTitle}>My List</Text>
+          {listItems.map((g, i) => <View key={i} style={styles.historyRow}><Text style={styles.historyText}>• {g}</Text></View>)}
+          {!listItems.length && <Text style={styles.panelSub}>Say “add milk to my list” in chat.</Text>}
+          <Text style={styles.sectionTitle}>Quick actions</Text>
+          {[["⏰ Set timer 5 minutes","Set timer 5 minutes"],["🌅 Morning briefing","Good morning"],["📝 Show my notes","Show my notes"]].map(([label,cmd]) => (
+            <Pressable key={cmd} style={styles.historyRow} onPress={() => { setTab("chat"); void handle(cmd); }}><Text style={styles.historyText}>{label}</Text><Text style={styles.historyArrow}>→</Text></Pressable>
+          ))}
+        </ScrollView>
+      )}
+
+      {tab === "memory" && (
+        <ScrollView style={styles.panel} contentContainerStyle={{ padding: 18, paddingBottom: 30 }}>
+          <Text style={styles.helloName}>Memory</Text>
+          <Text style={styles.panelSub}>What Maya remembers about you, {userName || "friend"}. Say “remember that…” in chat to add more.</Text>
+          <Text style={styles.sectionTitle}>Facts</Text>
+          {facts.map((g, i) => <View key={i} style={styles.historyRow}><Text style={styles.historyText}>🧠 {g}</Text></View>)}
+          {!facts.length && <Text style={styles.panelSub}>Nothing remembered yet.</Text>}
+          <Text style={styles.sectionTitle}>Notes</Text>
+          {notes.map((g, i) => <View key={i} style={styles.historyRow}><Text style={styles.historyText}>📝 {g}</Text></View>)}
+          {!notes.length && <Text style={styles.panelSub}>No notes yet.</Text>}
+          <Pressable style={[styles.planBtn, { marginTop: 18 }]} onPress={async () => { setFacts([]); setNotes([]); await AsyncStorage.multiRemove([FACTS_STORE, "maya_notes"]); reply("Memory cleared, friend."); }}><Text style={styles.planBtnText}>Clear memory</Text></Pressable>
+        </ScrollView>
+      )}
+
+      {tab === "discover" && (
+        <ScrollView style={styles.panel} contentContainerStyle={{ padding: 18, paddingBottom: 30 }}>
+          <Text style={styles.helloName}>Discover</Text>
+          <Text style={styles.panelSub}>Ideas and things Maya can do for you, like Muse Feed &amp; Ideas.</Text>
+          {[["🌅","Daily briefing","Good morning"],["📰","Latest news","Search latest news"],["🎓","Study help","Help me study Physics, simple answers"],["💻","Coding help","Teach me Python basics, simple"],["📞","Call someone","Call Stalin"],["💬","WhatsApp","Open WhatsApp"],["🌐","Research","Search best personal AI apps"],["😂","Fun","Tell me a joke"]].map(([icon,title,cmd]) => (
+            <Pressable key={title} style={styles.historyRow} onPress={() => { setTab("chat"); void handle(cmd); }}>
+              <Text style={styles.historyText}>{icon}  {title}</Text><Text style={styles.historyArrow}>→</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+
+      <View style={styles.bottomNav}>
+        {([["chat","💬","Chat"],["tasks","🎯","Goals"],["memory","🧠","Memory"],["discover","✦","Discover"]] as const).map(([key,icon,label]) => (
+          <Pressable key={key} style={styles.navBtn} onPress={() => setTab(key)}>
+            <Text style={[styles.navIcon, tab === key && styles.navOn]}>{icon}</Text>
+            <Text style={[styles.navLabel, tab === key && styles.navOn]}>{label}</Text>
+          </Pressable>
+        ))}
+        <Pressable style={styles.navBtn} onPress={toggleWake}>
+          <Text style={[styles.navIcon, wakeOn && styles.navOn]}>🎙️</Text>
+          <Text style={[styles.navLabel, wakeOn && styles.navOn]}>Voice</Text>
+        </Pressable>
+      </View>
+
       <Modal visible={voiceScreen} animationType="slide">
         <View style={styles.voiceRoot}>
           <View style={styles.voiceTop}>
@@ -682,6 +751,14 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  headerRobot: { width: 46, height: 46, borderRadius: 23 },
+  panel: { flex: 1 },
+  panelSub: { color: "#f3b8c0", fontSize: 14, lineHeight: 20 },
+  bottomNav: { flexDirection: "row", backgroundColor: "#1d0307", borderTopWidth: 1, borderTopColor: "#6b1220", paddingVertical: 8, paddingBottom: 14 },
+  navBtn: { flex: 1, alignItems: "center", gap: 2 },
+  navIcon: { fontSize: 20, opacity: 0.55 },
+  navLabel: { color: "#d99aa4", fontSize: 11, fontWeight: "600" },
+  navOn: { opacity: 1, color: "#ffffff" },
   helloName: { color: "#fff", fontSize: 22, fontWeight: "800", marginBottom: 12 },
   premiumCard: { flexDirection: "row", backgroundColor: "#5b0f1c", borderRadius: 22, padding: 16, borderWidth: 1, borderColor: "#8f1d2c", alignItems: "center" },
   premiumTitle: { color: "#fff", fontSize: 17, fontWeight: "800" },
