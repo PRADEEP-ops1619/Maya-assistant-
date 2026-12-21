@@ -66,6 +66,8 @@ export default function App() {
   const [theme, setTheme] = useState("#e11d2e");
   const [logo, setLogo] = useState("💜");
   const [userName, setUserName] = useState("");
+  const [voiceId, setVoiceId] = useState("");
+  const [voices, setVoices] = useState<any[]>([]);
   const [nameDraft, setNameDraft] = useState(""); // 0 welcome,1 features,2 setup,3 chat
   const [facts, setFacts] = useState<string[]>([]);
   const listRef = useRef<FlatList<Msg>>(null);
@@ -84,14 +86,15 @@ export default function App() {
       }
       if (voice === "0") setVoiceOn(false);
       const prefs = await AsyncStorage.getItem("maya_prefs");
-      if (prefs) { try { const d=JSON.parse(prefs); if(d.lang) setLang(d.lang); if(d.theme) setTheme(d.theme); if(d.logo) setLogo(d.logo); if(d.voiceRate) setVoiceRate(d.voiceRate); if(d.voicePitch) setVoicePitch(d.voicePitch); if(d.userName){setUserName(d.userName); setOnboard(3);} if(d.wakeOn){wakeRef.current=true; setWakeOn(true);}  } catch {} }
+      if (prefs) { try { const d=JSON.parse(prefs); if(d.lang) setLang(d.lang); if(d.theme) setTheme(d.theme); if(d.logo) setLogo(d.logo); if(d.voiceRate) setVoiceRate(d.voiceRate); if(d.voicePitch) setVoicePitch(d.voicePitch); if(d.userName){setUserName(d.userName); setOnboard(3);} if(d.wakeOn){wakeRef.current=true; setWakeOn(true);} if(d.voiceId) setVoiceId(d.voiceId);  } catch {} }
     })();
   }, []);
 
   const savePrefs = useCallback(async (next: any = {}) => {
-    const d = { lang, theme, logo, voiceRate, voicePitch, userName, wakeOn: wakeRef.current, ...next };
+    const d = { lang, theme, logo, voiceRate, voicePitch, userName, voiceId, wakeOn: wakeRef.current, ...next };
     await AsyncStorage.setItem("maya_prefs", JSON.stringify(d));
-  }, [lang, theme, logo, voiceRate, voicePitch, userName]);
+  }, [lang, theme, logo, voiceRate, voicePitch, userName, voiceId]);
+  useEffect(() => { Speech.getAvailableVoicesAsync().then(setVoices).catch(() => {}); }, []);
   const finishOnboard = useCallback(async () => { const n=nameDraft.trim()||userName||"friend"; setUserName(n); await savePrefs({userName:n}); setOnboard(3); }, [savePrefs, nameDraft, userName]);
 
   const push = useCallback((role: Msg["role"], text: string) => {
@@ -110,13 +113,16 @@ export default function App() {
       Speech.getAvailableVoicesAsync()
         .then((voices) => {
           const femaleNames = ["female", "woman", "zira", "samantha", "veena", "lekha", "priya", "heera", "kalpana", "neerja", "aria", "jenny", "google uk english female", "en-in-x-ene", "en-in-x-enc"];
+          const wantMale = voicePitch < 1;
           const score = (v: any) => {
             const id = `${v.identifier || ""} ${v.name || ""}`.toLowerCase();
             let n = 0;
-            if ((v.language || "").toLowerCase().startsWith("en-in")) n += 4;
-            else if ((v.language || "").toLowerCase().startsWith("en")) n += 2;
-            if (femaleNames.some((f) => id.includes(f))) n += 5;
-            if (id.includes("male") && !id.includes("female")) n -= 5;
+            if ((v.language || "").toLowerCase().startsWith(lang.slice(0,2))) n += 3;
+            else if ((v.language || "").toLowerCase().startsWith("en")) n += 1;
+            const isFemale = femaleNames.some((f) => id.includes(f)) || id.includes("-f-") || /female|woman/.test(id);
+            const isMale = (id.includes("male") && !id.includes("female")) || id.includes("-m-");
+            if (wantMale ? isMale : isFemale) n += 8;
+            if (wantMale ? isFemale : isMale) n -= 8;
             return n;
           };
           const best = [...voices].sort((a, b) => score(b) - score(a))[0];
@@ -124,13 +130,13 @@ export default function App() {
             language: lang,
             pitch: voicePitch,
             rate: voiceRate,
-            voice: best && score(best) > 0 ? best.identifier : undefined,
+            voice: voiceId || (best && score(best) > 0 ? best.identifier : undefined),
             onDone: resume, onStopped: resume, onError: resume,
           });
         })
         .catch(() => Speech.speak(clean, { language: lang, pitch: voicePitch, rate: voiceRate, onDone: resume, onStopped: resume, onError: resume }));
     },
-    [voiceOn, lang, voicePitch, voiceRate]
+    [voiceOn, lang, voicePitch, voiceRate, voiceId]
   );
 
   const reply = useCallback(
@@ -254,7 +260,12 @@ export default function App() {
         }
         const openApp = lower.match(/^(?:open|launch|start)\s+(.+)$/);
         if (openApp) {
-          const app = openApp[1].trim();
+          const app = openApp[1].trim().replace(/[.!?]+$/, "").replace(/^(my|the)\s+/, "").replace(/\s+(browser|app)$/, "").trim();
+          if (app === "chrome" || app === "google chrome") {
+            reply("Opening Chrome, friend.");
+            await Linking.openURL("intent://www.google.com#Intent;scheme=https;package=com.android.chrome;end").catch(() => Linking.openURL("https://www.google.com"));
+            return;
+          }
           const urls: Record<string,string> = {
             chrome:"https://www.google.com", browser:"https://www.google.com", google:"https://www.google.com",
             youtube:"https://www.youtube.com", whatsapp:"whatsapp://send", instagram:"https://www.instagram.com",
@@ -500,6 +511,7 @@ export default function App() {
       <Modal visible={settingsOpen} transparent animationType="slide">
         <View style={styles.modalWrap}>
           <View style={styles.modal}>
+           <ScrollView>
             <Text style={styles.modalTitle}>Maya settings {logo}</Text>
             <Text style={styles.modalText}>No key needed. Choose language, voice, theme and logo.</Text>
             <Text style={styles.modalText}>Your name</Text>
@@ -513,10 +525,19 @@ export default function App() {
             </View>
             <Text style={styles.modalText}>Voice</Text>
             <View style={{flexDirection:"row",gap:8}}>
-              <Pressable style={styles.chip} onPress={()=>{setVoicePitch(1.15);setVoiceRate(0.95);savePrefs({voicePitch:1.15,voiceRate:0.95});}}><Text style={styles.chipText}>Female soft</Text></Pressable>
-              <Pressable style={styles.chip} onPress={()=>{setVoicePitch(0.8);setVoiceRate(0.95);savePrefs({voicePitch:0.8,voiceRate:0.95});}}><Text style={styles.chipText}>Male deep</Text></Pressable>
+              <Pressable style={styles.chip} onPress={()=>{setVoicePitch(1.15);setVoiceRate(0.95);setVoiceId("");savePrefs({voicePitch:1.15,voiceRate:0.95,voiceId:""});}}><Text style={styles.chipText}>Female soft</Text></Pressable>
+              <Pressable style={styles.chip} onPress={()=>{setVoicePitch(0.8);setVoiceRate(0.95);setVoiceId("");savePrefs({voicePitch:0.8,voiceRate:0.95,voiceId:""});}}><Text style={styles.chipText}>Male deep</Text></Pressable>
               <Pressable style={styles.chip} onPress={()=>{setVoiceRate(1.15);savePrefs({voiceRate:1.15});}}><Text style={styles.chipText}>Fast</Text></Pressable>
               <Pressable style={styles.chip} onPress={()=>{setVoiceRate(0.8);savePrefs({voiceRate:0.8});}}><Text style={styles.chipText}>Slow</Text></Pressable>
+            </View>
+            <Text style={styles.modalText}>All voices on this phone — tap one to hear and save it</Text>
+            <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
+              {voices.filter((v:any)=>/^(en|ta|hi|te|ml|kn)/i.test(v.language||"")).slice(0,40).map((v:any)=>(
+                <Pressable key={v.identifier} style={styles.chip} onPress={()=>{setVoiceId(v.identifier); savePrefs({voiceId:v.identifier}); Speech.stop(); Speech.speak("Hello, I am Maya. This is my new voice.",{voice:v.identifier,language:v.language,pitch:voicePitch,rate:voiceRate});}}>
+                  <Text style={styles.chipText}>{voiceId===v.identifier?"● ":""}{(v.name||v.identifier)} ({v.language})</Text>
+                </Pressable>
+              ))}
+              {!voices.length && <Text style={styles.modalText}>Loading voices…</Text>}
             </View>
             <Text style={styles.modalText}>Theme / Logo</Text>
             <View style={{flexDirection:"row",gap:8}}>
@@ -531,6 +552,7 @@ export default function App() {
             {!!facts.length && (
               <Text style={styles.modalText}>Memory: {facts.length} fact(s) saved on this phone.</Text>
             )}
+           </ScrollView>
           </View>
         </View>
       </Modal>
