@@ -75,7 +75,10 @@ export default function App() {
   const [voiceScreen, setVoiceScreen] = useState(false);
   const [listItems, setListItems] = useState<string[]>([]);
   const [notes, setNotes] = useState<string[]>([]);
-  const [tab, setTab] = useState<"chat"|"tasks"|"memory"|"discover">("chat");
+  const [tab, setTab] = useState<"chat"|"tasks"|"memory"|"discover"|"history">("chat");
+  const [chats, setChats] = useState<any[]>([]);
+  const [chatId, setChatId] = useState("main");
+  const [fakeCall, setFakeCall] = useState(false);
   const [goals, setGoals] = useState<string[]>([]);
   const [goalDraft, setGoalDraft] = useState("");
   const orbPulse = useRef(new Animated.Value(1)).current;
@@ -115,11 +118,22 @@ export default function App() {
       }
       if (voice === "0") setVoiceOn(false);
       try { const l = await AsyncStorage.getItem("maya_list"); if (l) setListItems(JSON.parse(l)); const n = await AsyncStorage.getItem("maya_notes"); if (n) setNotes(JSON.parse(n)); const g = await AsyncStorage.getItem("maya_goals"); if (g) setGoals(JSON.parse(g)); } catch {}
+      try { const c = await AsyncStorage.getItem("maya_chats"); if (c) setChats(JSON.parse(c)); } catch {}
       const prefs = await AsyncStorage.getItem("maya_prefs");
       if (prefs) { try { const d=JSON.parse(prefs); if(d.lang) setLang(d.lang); if(d.theme) setTheme(d.theme); if(d.logo) setLogo(d.logo); if(d.voiceRate) setVoiceRate(d.voiceRate); if(d.voicePitch) setVoicePitch(d.voicePitch); if(d.userName){setUserName(d.userName); setOnboard(3);} if(d.wakeOn){wakeRef.current=true; setWakeOn(true);} if(d.voiceId) setVoiceId(d.voiceId);  } catch {} }
     })();
   }, []);
 
+  useEffect(() => {
+    if (messages.length < 2) return;
+    const title = messages.find((m) => m.role === "user")?.text.slice(0, 40) || "Chat";
+    setChats((prev) => {
+      const next = [{ id: chatId, title, msgs: messages, at: Date.now() }, ...prev.filter((c) => c.id !== chatId)].slice(0, 30);
+      AsyncStorage.setItem("maya_chats", JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, [messages, chatId]);
+  const newChat = () => { setChatId(`${Date.now()}`); setMessages([{ id: "hello", role: "maya", text: `Hello ${userName || "friend"}, I am Maya. Ask me anything.` }]); setTab("chat"); };
   const savePrefs = useCallback(async (next: any = {}) => {
     const d = { lang, theme, logo, voiceRate, voicePitch, userName, voiceId, wakeOn: wakeRef.current, ...next };
     await AsyncStorage.setItem("maya_prefs", JSON.stringify(d));
@@ -403,7 +417,17 @@ export default function App() {
         }
         if (/^(what time|time now|current time)/i.test(lower)) { reply(`It is ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, friend.`); return; }
         if (/^(what.*date|today.*date|what day)/i.test(lower)) { reply(`Today is ${new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" })}, friend.`); return; }
-        const answer = await askGemini(text, messages);
+        const expM = lower.match(/(?:spent|spend|expense)\s*(?:rs\.?|₹)?\s*(\d+)/);
+        if (expM) { const n=[...notes, `Expense ₹${expM[1]} on ${new Date().toLocaleDateString()}`]; setNotes(n); await AsyncStorage.setItem("maya_notes", JSON.stringify(n)); reply(`Expense noted, friend: ₹${expM[1]}.`); return; }
+        const diaryM = text.match(/^diary\s+(.+)/i);
+        if (diaryM) { const n=[...notes, `Diary ${new Date().toLocaleDateString()}: ${diaryM[1]}`]; setNotes(n); await AsyncStorage.setItem("maya_notes", JSON.stringify(n)); reply("Diary saved, friend. Only on your phone."); return; }
+        if (/fake call/i.test(lower)) { setFakeCall(true); setTimeout(() => setFakeCall(false), 20000); return; }
+        if (/where are you|phone finder|find my phone/i.test(lower)) { reply("I am here! I am here! I am here!"); return; }
+        if (/accessibility/i.test(lower)) { reply("Opening Accessibility settings, friend."); await Linking.openURL("intent://#Intent;action=android.settings.ACCESSIBILITY_SETTINGS;end").catch(() => Linking.openSettings()); return; }
+        if (/water reminder/i.test(lower)) { reply("Water reminder set, friend. Keep Maya open."); setTimeout(() => reply("Time to drink water, friend!"), 3600000); return; }
+        if (/alarm/i.test(lower)) { reply("Opening Clock, friend. Set your alarm there."); await Linking.openURL("intent://#Intent;action=android.intent.action.SET_ALARM;end").catch(() => {}); return; }
+        const aiPrompt = /^(translate|caption|youtube idea|whatsapp reply|quiz me|study|explain|motivate)/i.test(lower) ? `Help with this in simple words, reply in the user language: ${text}` : null;
+        const answer = await askGemini(aiPrompt || text, messages);
         reply(answer);
       } catch (e: any) {
         reply(`Sorry friend, that failed: ${e?.message || e}`);
@@ -578,6 +602,8 @@ export default function App() {
             {wakeOn ? "Hey Maya ON — hands-free" : listening ? "Listening, friend…" : busy ? "Thinking…" : "Your personal AI assistant"}
           </Text>
         </View>
+        <Pressable style={styles.iconBtn} onPress={() => setTab("history")}><Text style={styles.iconText}>☰</Text></Pressable>
+        <Pressable style={styles.iconBtn} onPress={newChat}><Text style={styles.iconText}>＋</Text></Pressable>
         <Pressable style={styles.iconBtn} onPress={toggleVoice}>
           <Text style={styles.iconText}>{voiceOn ? "🔊" : "🔇"}</Text>
         </Pressable>
@@ -590,35 +616,7 @@ export default function App() {
       <FlatList
         ListHeaderComponent={(
           <View>
-            <Text style={styles.helloName}>Hello, {userName || "friend"}</Text>
-            <View style={styles.premiumCard}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.premiumTitle}>Premium Plus Plan</Text>
-                <Text style={styles.premiumSub}>Unlock the Full Potential of AI with a Tap</Text>
-                <Pressable style={styles.planBtn} onPress={() => reply("Maya is free for you right now, friend. Premium comes later.")}><Text style={styles.planBtnText}>Create Plan</Text></Pressable>
-              </View>
-              <Image source={{ uri: MASCOT }} style={styles.premiumRobot} />
-            </View>
-            <Text style={styles.sectionTitle}>Suggest for you</Text>
-            <View style={styles.suggestRow}>
-              <Pressable style={styles.suggestCard} onPress={toggleWake}>
-                <Text style={styles.suggestIcon}>🎙️</Text>
-                <Text style={styles.suggestText}>Find new possibilities by simply speaking.</Text>
-                <Text style={styles.suggestBtn}>{wakeOn ? "Listening…" : "Start Recording"}</Text>
-              </Pressable>
-              <Pressable style={styles.suggestCard} onPress={() => void handle("Search latest news")}>
-                <Text style={styles.suggestIcon}>✦</Text>
-                <Text style={styles.suggestText}>Create Image &amp; art, research anything</Text>
-                <Text style={styles.suggestBtn}>Start new Message</Text>
-              </Pressable>
-            </View>
-            <Text style={styles.sectionTitle}>Recent History</Text>
-            {messages.filter((m) => m.role === "user").slice(-3).reverse().map((m) => (
-              <Pressable key={m.id} style={styles.historyRow} onPress={() => void handle(m.text)}>
-                <Text style={styles.historyText} numberOfLines={1}>{m.text}</Text><Text style={styles.historyArrow}>→</Text>
-              </Pressable>
-            ))}
-          </View>
+            <Text style={styles.helloName}>Hello, {userName || "friend"} 👋</Text><Text style={styles.subtitle}>How can I help you today?</Text></View>
         )}
         ref={listRef}
         data={messages}
@@ -683,6 +681,18 @@ export default function App() {
 
       </>)}
 
+      {tab === "history" && (
+        <ScrollView contentContainerStyle={styles.page}>
+          <Text style={styles.helloName}>Chat History</Text>
+          <Pressable style={styles.planBtn} onPress={newChat}><Text style={styles.planBtnText}>＋ New Chat</Text></Pressable>
+          {chats.length === 0 && <Text style={styles.subtitle}>No chats yet. Start chatting, it will save here.</Text>}
+          {chats.map((c) => (
+            <Pressable key={c.id} style={styles.historyRow} onPress={() => { setChatId(c.id); setMessages(c.msgs); setTab("chat"); }}>
+              <Text style={styles.historyText} numberOfLines={1}>{c.title}</Text><Text style={styles.historyArrow}>→</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
       {tab === "tasks" && (
         <ScrollView style={styles.panel} contentContainerStyle={{ padding: 18, paddingBottom: 30 }}>
           <Text style={styles.helloName}>Goals &amp; Tasks</Text>
@@ -765,6 +775,7 @@ export default function App() {
         </View>
       </Modal>
 
+      <Modal visible={fakeCall}><View style={[styles.voiceRoot,{justifyContent:"center",alignItems:"center"}]}><Text style={styles.helloName}>Incoming call</Text><Text style={styles.subtitle}>Maya</Text><Pressable style={styles.planBtn} onPress={() => setFakeCall(false)}><Text style={styles.planBtnText}>End</Text></Pressable></View></Modal>
       <Modal visible={settingsOpen} transparent animationType="slide">
         <View style={styles.modalWrap}>
           <View style={styles.modal}>
@@ -774,6 +785,7 @@ export default function App() {
             <Text style={styles.modalText}>Your name</Text>
             <TextInput style={styles.keyInput} value={nameDraft} onChangeText={setNameDraft} placeholder={userName||"Your name"} placeholderTextColor="#9ca3af" />
             <Pressable style={styles.saveBtn} onPress={async()=>{const n=nameDraft.trim(); if(n){setUserName(n); await savePrefs({userName:n});}}}><Text style={styles.saveText}>Save name</Text></Pressable>
+            <Pressable style={styles.planBtn} onPress={() => Linking.openURL("intent://#Intent;action=android.settings.ACCESSIBILITY_SETTINGS;end").catch(() => Linking.openSettings())}><Text style={styles.planBtnText}>Accessibility Permission</Text></Pressable>
             <Text style={styles.modalText}>Language</Text>
             <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
               {[["en-IN","English"],["ta-IN","Tamil"],["hi-IN","Hindi"],["te-IN","Telugu"],["ml-IN","Malayalam"],["kn-IN","Kannada"]].map(([code,name])=>(
