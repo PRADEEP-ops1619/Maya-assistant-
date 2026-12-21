@@ -55,7 +55,12 @@ export default function App() {
   const [apiKey, setApiKey] = useState("");
   const [keyDraft, setKeyDraft] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [onboard, setOnboard] = useState(0); // 0 welcome,1 features,2 setup,3 chat
+  const [onboard, setOnboard] = useState(0);
+  const [lang, setLang] = useState("en-IN");
+  const [voiceRate, setVoiceRate] = useState(0.95);
+  const [voicePitch, setVoicePitch] = useState(1.05);
+  const [theme, setTheme] = useState("#7c3aed");
+  const [logo, setLogo] = useState("💜"); // 0 welcome,1 features,2 setup,3 chat
   const [facts, setFacts] = useState<string[]>([]);
   const listRef = useRef<FlatList<Msg>>(null);
   const busyRef = useRef(false);
@@ -217,6 +222,30 @@ export default function App() {
           return;
         }
 
+        if (/\b(pay|payment|send money|transfer|upi|bank)\b/i.test(lower)) {
+          reply("Payments are blocked in Maya for your safety, friend. I can open your payment app, but you must pay yourself.");
+          return;
+        }
+        const openApp = lower.match(/^open\s+(.+)$/);
+        if (openApp) {
+          const app = openApp[1].trim();
+          const urls: Record<string,string> = {
+            chrome:"https://www.google.com", browser:"https://www.google.com", google:"https://www.google.com",
+            youtube:"https://www.youtube.com", whatsapp:"whatsapp://send", instagram:"https://www.instagram.com",
+            telegram:"https://t.me", gmail:"https://mail.google.com", maps:"https://maps.google.com",
+            spotify:"https://open.spotify.com", camera:"", settings:"", phone:"tel:", messages:"sms:",
+          };
+          if (app in urls && urls[app]) { reply(`Opening ${app}, friend.`); await Linking.openURL(urls[app]); return; }
+          reply(`Opening ${app} in browser search, friend.`);
+          await Linking.openURL(`https://www.google.com/search?q=${encodeURIComponent(app+" app")}`);
+          return;
+        }
+        const search = text.match(/^(?:search|google|research|look up)\s+(.+)$/i);
+        if (search) {
+          reply(`Researching ${search[1]}, friend.`);
+          await Linking.openURL(`https://www.google.com/search?q=${encodeURIComponent(search[1])}`);
+          return;
+        }
         const answer = await askGemini(text, messages);
         reply(answer);
       } catch (e: any) {
@@ -232,7 +261,7 @@ export default function App() {
   const startWakeLoop = useCallback(() => {
     if (!wakeRef.current) return;
     try {
-      ExpoSpeechRecognitionModule.start({ lang: "en-IN", interimResults: true, continuous: true });
+      ExpoSpeechRecognitionModule.start({ lang, interimResults: true, continuous: true });
       setListening(true);
     } catch {}
   }, []);
@@ -290,7 +319,7 @@ export default function App() {
     Speech.stop();
     setListening(true);
     ExpoSpeechRecognitionModule.start({
-      lang: "en-IN",
+      lang,
       interimResults: false,
       continuous: false,
     });
@@ -433,23 +462,28 @@ export default function App() {
       <Modal visible={settingsOpen} transparent animationType="slide">
         <View style={styles.modalWrap}>
           <View style={styles.modal}>
-            <Text style={styles.modalTitle}>Maya settings</Text>
-            <Text style={styles.modalText}>
-              Paste your Gemini API key. It is stored only on this phone, never in the app code or GitHub.
-            </Text>
-            <TextInput
-              style={styles.keyInput}
-              value={keyDraft}
-              onChangeText={setKeyDraft}
-              placeholder="No key needed — Maya is ready"
-              placeholderTextColor="#8b7fa8"
-              autoCapitalize="none"
-              autoCorrect={false}
-              secureTextEntry
-            />
-            <Pressable style={styles.saveBtn} onPress={saveKey}>
-              <Text style={styles.saveText}>Save key</Text>
-            </Pressable>
+            <Text style={styles.modalTitle}>Maya settings {logo}</Text>
+            <Text style={styles.modalText}>No key needed. Choose language, voice, theme and logo.</Text>
+            <Text style={styles.modalText}>Language</Text>
+            <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
+              {[["en-IN","English"],["ta-IN","Tamil"],["hi-IN","Hindi"],["te-IN","Telugu"],["ml-IN","Malayalam"],["kn-IN","Kannada"]].map(([code,name])=>(
+                <Pressable key={code} style={styles.chip} onPress={()=>setLang(code)}><Text style={styles.chipText}>{lang===code?"● ":""}{name}</Text></Pressable>
+              ))}
+            </View>
+            <Text style={styles.modalText}>Voice</Text>
+            <View style={{flexDirection:"row",gap:8}}>
+              <Pressable style={styles.chip} onPress={()=>{setVoicePitch(1.15);setVoiceRate(0.95);}}><Text style={styles.chipText}>Female soft</Text></Pressable>
+              <Pressable style={styles.chip} onPress={()=>{setVoicePitch(0.8);setVoiceRate(0.95);}}><Text style={styles.chipText}>Male deep</Text></Pressable>
+              <Pressable style={styles.chip} onPress={()=>setVoiceRate(1.15)}><Text style={styles.chipText}>Fast</Text></Pressable>
+              <Pressable style={styles.chip} onPress={()=>setVoiceRate(0.8)}><Text style={styles.chipText}>Slow</Text></Pressable>
+            </View>
+            <Text style={styles.modalText}>Theme / Logo</Text>
+            <View style={{flexDirection:"row",gap:8}}>
+              {[["💜","#7c3aed"],["💙","#2563eb"],["🩷","#db2777"],["🖤","#111827"],["💚","#059669"]].map(([icon,color])=>(
+                <Pressable key={icon} style={styles.chip} onPress={()=>{setLogo(icon);setTheme(color);}}><Text style={styles.chipText}>{icon}</Text></Pressable>
+              ))}
+            </View>
+            <Text style={styles.modalText}>Tip: Set Maya as default assistant in Android Settings → Apps → Default apps → Digital assistant, for locked-phone quick open. Payments are blocked for safety.</Text>
             <Pressable onPress={() => setSettingsOpen(false)}>
               <Text style={styles.closeText}>Close</Text>
             </Pressable>
