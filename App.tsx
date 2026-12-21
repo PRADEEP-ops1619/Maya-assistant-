@@ -15,6 +15,8 @@ import {
   Image,
   ScrollView,
   AppState,
+  Animated,
+  Easing,
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -75,6 +77,24 @@ export default function App() {
   const [tab, setTab] = useState<"chat"|"tasks"|"memory"|"discover">("chat");
   const [goals, setGoals] = useState<string[]>([]);
   const [goalDraft, setGoalDraft] = useState("");
+  const orbPulse = useRef(new Animated.Value(1)).current;
+  const [splash, setSplash] = useState(true);
+  const splashAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.sequence([
+      Animated.timing(splashAnim, { toValue: 1, duration: 650, easing: Easing.out(Easing.ease), useNativeDriver: true }),
+      Animated.delay(550),
+      Animated.timing(splashAnim, { toValue: 0, duration: 350, useNativeDriver: true }),
+    ]).start(() => setSplash(false));
+  }, [splashAnim]);
+  useEffect(() => {
+    const anim = Animated.loop(Animated.sequence([
+      Animated.timing(orbPulse, { toValue: 1.08, duration: 900, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      Animated.timing(orbPulse, { toValue: 1, duration: 900, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+    ]));
+    if (voiceScreen) anim.start();
+    return () => anim.stop();
+  }, [voiceScreen, orbPulse]);
   const [nameDraft, setNameDraft] = useState(""); // 0 welcome,1 features,2 setup,3 chat
   const [facts, setFacts] = useState<string[]>([]);
   const listRef = useRef<FlatList<Msg>>(null);
@@ -407,13 +427,13 @@ export default function App() {
   useSpeechRecognitionEvent("start", () => { recognizerRef.current = true; setListening(true); });
   useSpeechRecognitionEvent("end", () => {
     recognizerRef.current = false;
-    if (wakeRef.current) { setListening(true); setTimeout(startWakeLoop, 300); }
+    if (wakeRef.current) { setListening(true); setTimeout(startWakeLoop, 150); }
     else setListening(false);
   });
   useSpeechRecognitionEvent("error", () => {
     recognizerRef.current = false;
     // Never switch OFF on error: keep retrying while user left it ON.
-    if (wakeRef.current) { setListening(true); setTimeout(startWakeLoop, 700); }
+    if (wakeRef.current) { setListening(true); setTimeout(startWakeLoop, 400); }
     else { setListening(false); reply("I could not hear that, friend. Check microphone permission and try again."); }
   });
 
@@ -462,6 +482,17 @@ export default function App() {
     if (!next) Speech.stop();
   }, [voiceOn]);
 
+  if (splash) {
+    return (
+      <View style={styles.splashRoot}>
+        <StatusBar style="dark" />
+        <Animated.View style={{ opacity: splashAnim, transform: [{ scale: splashAnim.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] }) }] }}>
+          <Image source={{ uri: MASCOT }} style={styles.splashLogo} />
+        </Animated.View>
+        <Text style={styles.splashName}>Maya</Text>
+      </View>
+    );
+  }
   if (onboard < 3) {
     return (
       <View style={styles.onRoot}>
@@ -566,6 +597,10 @@ export default function App() {
             <Text style={styles.bubbleText}>{item.text}</Text>
           </View>
         )}
+        removeClippedSubviews
+        initialNumToRender={12}
+        maxToRenderPerBatch={8}
+        windowSize={7}
         onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
       />
 
@@ -686,7 +721,7 @@ export default function App() {
             <Text style={styles.voiceTitle}>Talk with Maya</Text>
             <View style={styles.iconBtn}><Text style={styles.iconText}>🔔</Text></View>
           </View>
-          <View style={styles.orbGlow}><View style={styles.orbCore}><Text style={styles.orbFace}>◉</Text></View></View>
+          <Animated.View style={[styles.orbGlow, { transform: [{ scale: orbPulse }] }]}><View style={styles.orbCore}><Text style={styles.orbFace}>◉</Text></View></Animated.View>
           <Text style={styles.voiceQuote}>“Hello {userName || "friend"} 👋 I can help you answer questions, explain topics, write, content, or just chat casually. Ask me anything!”</Text>
           <Text style={styles.voiceListening}>{listening ? "listening…" : wakeOn ? "always listening…" : "tap mic to talk"}</Text>
           <Text style={styles.voiceLast} numberOfLines={3}>{[...messages].reverse().find((m) => m.role === "maya")?.text || ""}</Text>
@@ -751,6 +786,9 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  splashRoot: { flex: 1, backgroundColor: "#ffffff", alignItems: "center", justifyContent: "center" },
+  splashLogo: { width: 150, height: 150, borderRadius: 34 },
+  splashName: { color: "#0b3d91", fontSize: 30, fontWeight: "800", marginTop: 18, letterSpacing: 1 },
   headerRobot: { width: 46, height: 46, borderRadius: 23 },
   panel: { flex: 1 },
   panelSub: { color: "#f3b8c0", fontSize: 14, lineHeight: 20 },
