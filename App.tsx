@@ -59,7 +59,7 @@ export default function App() {
   const [lang, setLang] = useState("en-IN");
   const [voiceRate, setVoiceRate] = useState(0.95);
   const [voicePitch, setVoicePitch] = useState(1.05);
-  const [theme, setTheme] = useState("#7c3aed");
+  const [theme, setTheme] = useState("#e11d2e");
   const [logo, setLogo] = useState("💜"); // 0 welcome,1 features,2 setup,3 chat
   const [facts, setFacts] = useState<string[]>([]);
   const listRef = useRef<FlatList<Msg>>(null);
@@ -352,11 +352,11 @@ export default function App() {
   if (onboard < 3) {
     return (
       <View style={styles.onRoot}>
-        <StatusBar style="dark" />
+        <StatusBar style="light" />
         {onboard === 0 && (<>
           <Image source={require("./assets/mascot.png")} style={styles.mascotBig} />
-          <Text style={styles.onSmall}>Less work. More results</Text>
-          <Text style={styles.onTitle}>Your AI does the work.</Text>
+          <Text style={styles.onSmall}>Meet Maya</Text>
+          <Text style={styles.onTitle}>Smarter Days Begin with your Personal AI</Text>
           <Text style={styles.onSub}>Schedule, search, call and message — just by talking to Maya.</Text>
           <View style={styles.onBtns}>
             <Pressable style={styles.onSkip} onPress={finishOnboard}><Text style={styles.onSkipText}>Skip</Text></Pressable>
@@ -365,8 +365,8 @@ export default function App() {
         </>)}
         {onboard === 1 && (<>
           <Image source={require("./assets/mascot.png")} style={styles.mascotSmall} />
-          <Text style={styles.onTitle2}>Your AI Assistant</Text>
-          <Text style={styles.onSub}>Choose what you'd like help with.</Text>
+          <Text style={styles.onTitle2}>Hello, friend</Text>
+          <Text style={styles.onSub}>Suggest for you</Text>
           <View style={styles.grid}>
             {[["🎙️","Voice Assistant","Say Hey Maya, hands-free"],["🔍","Research","Quick answers, live search"],["📞","Calling","Call anyone by name"],["💬","WhatsApp","Messages typed for you"],["🧠","Memory","Maya remembers facts"],["⏰","Reminders","Never miss a follow-up"]].map(([i,a,b])=>(
               <View key={a} style={styles.card}><Text style={styles.cardIcon}>{i}</Text><Text style={styles.cardTitle}>{a}</Text><Text style={styles.cardSub}>{b}</Text></View>
@@ -446,7 +446,7 @@ export default function App() {
           value={input}
           onChangeText={setInput}
           placeholder="Message Maya, friend…"
-          placeholderTextColor="#8b7fa8"
+          placeholderTextColor="#d99aa4"
           multiline
           onSubmitEditing={() => {
             const t = input;
@@ -486,7 +486,7 @@ export default function App() {
             </View>
             <Text style={styles.modalText}>Theme / Logo</Text>
             <View style={{flexDirection:"row",gap:8}}>
-              {[["💜","#7c3aed"],["💙","#2563eb"],["🩷","#db2777"],["🖤","#111827"],["💚","#059669"]].map(([icon,color])=>(
+              {[["💜","#e11d2e"],["💙","#2563eb"],["🩷","#db2777"],["🖤","#111827"],["💚","#059669"]].map(([icon,color])=>(
                 <Pressable key={icon} style={styles.chip} onPress={()=>{setLogo(icon);setTheme(color);savePrefs({logo:icon,theme:color});}}><Text style={styles.chipText}>{icon}</Text></Pressable>
               ))}
             </View>
@@ -505,27 +505,27 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  onRoot: { flex: 1, backgroundColor: "#f4f1fb", alignItems: "center", padding: 24, paddingTop: 56 },
+  onRoot: { flex: 1, backgroundColor: "#2a0508", alignItems: "center", padding: 24, paddingTop: 56 },
   mascotBig: { width: 300, height: 300, borderRadius: 150 },
   mascotSmall: { width: 150, height: 150, borderRadius: 75 },
   mascotMid: { width: 210, height: 210, borderRadius: 105 },
-  onSmall: { color: "#7a6f96", marginTop: 28 },
-  onTitle: { color: "#1b1230", fontSize: 32, fontWeight: "800", textAlign: "center", marginTop: 8 },
-  onTitle2: { color: "#1b1230", fontSize: 26, fontWeight: "800", marginTop: 16 },
-  onSub: { color: "#7a6f96", fontSize: 15, textAlign: "center", marginTop: 10, lineHeight: 22 },
+  onSmall: { color: "#f3b8c0", marginTop: 28 },
+  onTitle: { color: "#ffffff", fontSize: 32, fontWeight: "800", textAlign: "center", marginTop: 8 },
+  onTitle2: { color: "#ffffff", fontSize: 26, fontWeight: "800", marginTop: 16 },
+  onSub: { color: "#f3b8c0", fontSize: 15, textAlign: "center", marginTop: 10, lineHeight: 22 },
   onBtns: { flexDirection: "row", gap: 12, marginTop: 36, width: "100%" },
-  onSkip: { flex: 1, backgroundColor: "#e9e4f8", borderRadius: 999, paddingVertical: 16, alignItems: "center" },
-  onSkipText: { color: "#3b2a63", fontWeight: "600" },
-  onPrimary: { flex: 1, backgroundColor: "#7c3aed", borderRadius: 999, paddingVertical: 16, alignItems: "center" },
-  onPrimaryWide: { width: "100%", backgroundColor: "#7c3aed", borderRadius: 999, paddingVertical: 16, alignItems: "center", marginTop: 24 },
+  onSkip: { flex: 1, backgroundColor: "#4c0d16", borderRadius: 999, paddingVertical: 16, alignItems: "center" },
+  onSkipText: { color: "#ffffff", fontWeight: "600" },
+  onPrimary: { flex: 1, backgroundColor: "#e11d2e", borderRadius: 999, paddingVertical: 16, alignItems: "center" },
+  onPrimaryWide: { width: "100%", backgroundColor: "#e11d2e", borderRadius: 999, paddingVertical: 16, alignItems: "center", marginTop: 24 },
   onPrimaryText: { color: "#fff", fontWeight: "700", fontSize: 16 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 24, justifyContent: "center" },
   card: { width: "30%", backgroundColor: "#fff", borderRadius: 18, padding: 12, alignItems: "center" },
   cardIcon: { fontSize: 22 },
-  cardTitle: { color: "#1b1230", fontWeight: "700", fontSize: 13, textAlign: "center", marginTop: 6 },
-  cardSub: { color: "#7a6f96", fontSize: 11, textAlign: "center", marginTop: 4, lineHeight: 15 },
-  rowCard: { width: "100%", backgroundColor: "#fff", borderRadius: 18, padding: 16, marginTop: 12, borderWidth: 1, borderColor: "#e6def7" },
-  root: { flex: 1, backgroundColor: "#f4f1fb" },
+  cardTitle: { color: "#ffffff", fontWeight: "700", fontSize: 13, textAlign: "center", marginTop: 6 },
+  cardSub: { color: "#f3b8c0", fontSize: 11, textAlign: "center", marginTop: 4, lineHeight: 15 },
+  rowCard: { width: "100%", backgroundColor: "#fff", borderRadius: 18, padding: 16, marginTop: 12, borderWidth: 1, borderColor: "#6b1220" },
+  root: { flex: 1, backgroundColor: "#2a0508" },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -534,7 +534,7 @@ const styles = StyleSheet.create({
     paddingTop: 52,
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "#e6def7",
+    borderBottomColor: "#6b1220",
   },
   orb: {
     width: 46,
@@ -550,33 +550,33 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     elevation: 8,
   },
-  orbText: { color: "#1b1230", fontSize: 24, fontWeight: "800" },
+  orbText: { color: "#ffffff", fontSize: 24, fontWeight: "800" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 12, paddingBottom: 4 },
-  chip: { backgroundColor: "#ffffff", borderColor: "#e6def7", borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
-  chipText: { color: "#5b21b6", fontSize: 13 },
-  chipOn: { backgroundColor: "#7c3aed", borderColor: "#c084fc" },
-  title: { color: "#1b1230", fontSize: 24, fontWeight: "700" },
-  subtitle: { color: "#7a6f96", fontSize: 13 },
+  chip: { backgroundColor: "#3d0a10", borderColor: "#6b1220", borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
+  chipText: { color: "#fecdd3", fontSize: 13 },
+  chipOn: { backgroundColor: "#e11d2e", borderColor: "#c084fc" },
+  title: { color: "#ffffff", fontSize: 24, fontWeight: "700" },
+  subtitle: { color: "#f3b8c0", fontSize: 13 },
   iconBtn: { padding: 8 },
   iconText: { fontSize: 20 },
   list: { padding: 16, gap: 10 },
   bubble: { maxWidth: "86%", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 },
-  user: { alignSelf: "flex-end", backgroundColor: "#ddd0fb", borderBottomRightRadius: 4 },
-  maya: { alignSelf: "flex-start", backgroundColor: "#ffffff", borderBottomLeftRadius: 4 },
-  bubbleText: { color: "#1b1230", fontSize: 16, lineHeight: 22 },
+  user: { alignSelf: "flex-end", backgroundColor: "#7f1d2d", borderBottomRightRadius: 4 },
+  maya: { alignSelf: "flex-start", backgroundColor: "#3d0a10", borderBottomLeftRadius: 4 },
+  bubbleText: { color: "#ffffff", fontSize: 16, lineHeight: 22 },
   composer: {
     flexDirection: "row",
     alignItems: "flex-end",
     gap: 10,
     padding: 12,
     borderTopWidth: 1,
-    borderTopColor: "#e6def7",
+    borderTopColor: "#6b1220",
   },
   mic: {
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: "#ffffff",
+    backgroundColor: "#3d0a10",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -587,7 +587,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     maxHeight: 120,
     borderRadius: 24,
-    backgroundColor: "#ffffff",
+    backgroundColor: "#3d0a10",
     color: "#fff",
     paddingHorizontal: 16,
     paddingVertical: 12,
@@ -601,19 +601,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  sendText: { color: "#1b1230", fontSize: 24, fontWeight: "700" },
+  sendText: { color: "#ffffff", fontSize: 24, fontWeight: "700" },
   modalWrap: { flex: 1, backgroundColor: "rgba(0,0,0,0.65)", justifyContent: "flex-end" },
   modal: {
-    backgroundColor: "#ffffff",
+    backgroundColor: "#3d0a10",
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 22,
     gap: 14,
   },
   modalTitle: { color: "#fff", fontSize: 22, fontWeight: "700" },
-  modalText: { color: "#7a6f96", fontSize: 14, lineHeight: 20 },
+  modalText: { color: "#f3b8c0", fontSize: 14, lineHeight: 20 },
   keyInput: {
-    backgroundColor: "#f4f1fb",
+    backgroundColor: "#2a0508",
     color: "#fff",
     borderRadius: 14,
     paddingHorizontal: 14,
