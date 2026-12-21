@@ -24,6 +24,7 @@ import {
   ExpoSpeechRecognitionModule,
   useSpeechRecognitionEvent,
 } from "expo-speech-recognition";
+import { MASCOT } from "./mascot";
 
 type Msg = { id: string; role: "user" | "maya"; text: string };
 
@@ -68,6 +69,7 @@ export default function App() {
   const [userName, setUserName] = useState("");
   const [voiceId, setVoiceId] = useState("");
   const [voices, setVoices] = useState<any[]>([]);
+  const [voiceScreen, setVoiceScreen] = useState(false);
   const [nameDraft, setNameDraft] = useState(""); // 0 welcome,1 features,2 setup,3 chat
   const [facts, setFacts] = useState<string[]>([]);
   const listRef = useRef<FlatList<Msg>>(null);
@@ -353,7 +355,7 @@ export default function App() {
     }
     const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
     if (!perm.granted) { Alert.alert("Microphone needed", "Allow microphone so Hey Maya can listen, friend."); return; }
-    wakeRef.current = true; setWakeOn(true); void savePrefs({ wakeOn: true });
+    wakeRef.current = true; setWakeOn(true); setVoiceScreen(true); void savePrefs({ wakeOn: true });
     reply("Hey Maya is always on now, friend. Just tell me anything, no need to say Hey Maya every time.");
     setTimeout(startWakeLoop, 2500);
   }, [reply, startWakeLoop, savePrefs]);
@@ -395,10 +397,11 @@ export default function App() {
       <View style={styles.onRoot}>
         <StatusBar style="light" />
         {onboard === 0 && (<>
-          <Image source={require("./assets/mascot.png")} style={styles.mascotBig} />
+          <Image source={{ uri: MASCOT }} style={styles.mascotBig} />
           <Text style={styles.onSmall}>Meet Maya</Text>
+          <Text style={styles.onTitle2}>Your AI Assistant</Text>
           <Text style={styles.onTitle}>Smarter Days Begin with your Personal AI</Text>
-          <Text style={styles.onSub}>Schedule, search, call and message — just by talking to Maya.</Text>
+          <Text style={styles.onSub}>Smarter days start with your personal AI — organizing, learning, and helping you focus on what matters most.</Text>
           <TextInput style={{width:"100%",backgroundColor:"#3d0a10",color:"#fff",borderRadius:999,paddingHorizontal:20,paddingVertical:14,marginTop:24,borderWidth:1,borderColor:"#6b1220"}} value={nameDraft} onChangeText={setNameDraft} placeholder="Your name" placeholderTextColor="#d99aa4" />
           <View style={styles.onBtns}>
             <Pressable style={styles.onSkip} onPress={finishOnboard}><Text style={styles.onSkipText}>Skip</Text></Pressable>
@@ -406,7 +409,7 @@ export default function App() {
           </View>
         </>)}
         {onboard === 1 && (<>
-          <Image source={require("./assets/mascot.png")} style={styles.mascotSmall} />
+          <Image source={{ uri: MASCOT }} style={styles.mascotSmall} />
           <Text style={styles.onTitle2}>Hello, friend</Text>
           <Text style={styles.onSub}>Suggest for you</Text>
           <View style={styles.grid}>
@@ -417,7 +420,7 @@ export default function App() {
           <Pressable style={styles.onPrimaryWide} onPress={() => setOnboard(2)}><Text style={styles.onPrimaryText}>Continue</Text></Pressable>
         </>)}
         {onboard === 2 && (<>
-          <Image source={require("./assets/mascot.png")} style={styles.mascotMid} />
+          <Image source={{ uri: MASCOT }} style={styles.mascotMid} />
           <Text style={styles.onSub}>Here's what I can do for you</Text>
           {[["First, let's personalise your AI","Tell Maya about yourself — she remembers"],["Just talk to me","Text or voice, whatever's easier"],["I'll write it for you","Need to message someone? Just ask"]].map(([a,b])=>(
             <View key={a} style={styles.rowCard}><Text style={styles.cardTitle}>{a}</Text><Text style={styles.cardSub}>{b}</Text></View>
@@ -451,6 +454,38 @@ export default function App() {
       </View>
 
       <FlatList
+        ListHeaderComponent={(
+          <View>
+            <Text style={styles.helloName}>Hello, {userName || "friend"}</Text>
+            <View style={styles.premiumCard}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.premiumTitle}>Premium Plus Plan</Text>
+                <Text style={styles.premiumSub}>Unlock the Full Potential of AI with a Tap</Text>
+                <Pressable style={styles.planBtn} onPress={() => reply("Maya is free for you right now, friend. Premium comes later.")}><Text style={styles.planBtnText}>Create Plan</Text></Pressable>
+              </View>
+              <Image source={{ uri: MASCOT }} style={styles.premiumRobot} />
+            </View>
+            <Text style={styles.sectionTitle}>Suggest for you</Text>
+            <View style={styles.suggestRow}>
+              <Pressable style={styles.suggestCard} onPress={toggleWake}>
+                <Text style={styles.suggestIcon}>🎙️</Text>
+                <Text style={styles.suggestText}>Find new possibilities by simply speaking.</Text>
+                <Text style={styles.suggestBtn}>{wakeOn ? "Listening…" : "Start Recording"}</Text>
+              </Pressable>
+              <Pressable style={styles.suggestCard} onPress={() => void handle("Search latest news")}>
+                <Text style={styles.suggestIcon}>✦</Text>
+                <Text style={styles.suggestText}>Create Image &amp; art, research anything</Text>
+                <Text style={styles.suggestBtn}>Start new Message</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.sectionTitle}>Recent History</Text>
+            {messages.filter((m) => m.role === "user").slice(-3).reverse().map((m) => (
+              <Pressable key={m.id} style={styles.historyRow} onPress={() => void handle(m.text)}>
+                <Text style={styles.historyText} numberOfLines={1}>{m.text}</Text><Text style={styles.historyArrow}>→</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
         ref={listRef}
         data={messages}
         keyExtractor={(m) => m.id}
@@ -508,6 +543,25 @@ export default function App() {
         </Pressable>
       </View>
 
+      <Modal visible={voiceScreen} animationType="slide">
+        <View style={styles.voiceRoot}>
+          <View style={styles.voiceTop}>
+            <Pressable style={styles.iconBtn} onPress={() => setVoiceScreen(false)}><Text style={styles.iconText}>←</Text></Pressable>
+            <Text style={styles.voiceTitle}>Talk with Maya</Text>
+            <View style={styles.iconBtn}><Text style={styles.iconText}>🔔</Text></View>
+          </View>
+          <View style={styles.orbGlow}><View style={styles.orbCore}><Text style={styles.orbFace}>◉</Text></View></View>
+          <Text style={styles.voiceQuote}>“Hello {userName || "friend"} 👋 I can help you answer questions, explain topics, write, content, or just chat casually. Ask me anything!”</Text>
+          <Text style={styles.voiceListening}>{listening ? "listening…" : wakeOn ? "always listening…" : "tap mic to talk"}</Text>
+          <Text style={styles.voiceLast} numberOfLines={3}>{[...messages].reverse().find((m) => m.role === "maya")?.text || ""}</Text>
+          <View style={styles.voiceBtns}>
+            <Pressable style={styles.voiceBtn} onPress={() => setVoiceScreen(false)}><Text style={styles.iconText}>💬</Text></Pressable>
+            <Pressable style={[styles.voiceBtn, styles.voiceMic]} onPress={wakeOn ? () => {} : toggleWake}><Text style={styles.iconText}>🎙️</Text></Pressable>
+            <Pressable style={styles.voiceBtn} onPress={() => { setVoiceScreen(false); if (wakeRef.current) void toggleWake(); }}><Text style={styles.iconText}>✕</Text></Pressable>
+          </View>
+        </View>
+      </Modal>
+
       <Modal visible={settingsOpen} transparent animationType="slide">
         <View style={styles.modalWrap}>
           <View style={styles.modal}>
@@ -561,6 +615,34 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  helloName: { color: "#fff", fontSize: 22, fontWeight: "800", marginBottom: 12 },
+  premiumCard: { flexDirection: "row", backgroundColor: "#5b0f1c", borderRadius: 22, padding: 16, borderWidth: 1, borderColor: "#8f1d2c", alignItems: "center" },
+  premiumTitle: { color: "#fff", fontSize: 17, fontWeight: "800" },
+  premiumSub: { color: "#f3b8c0", fontSize: 13, marginTop: 4, lineHeight: 18 },
+  planBtn: { backgroundColor: "#e11d2e", borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9, alignSelf: "flex-start", marginTop: 12 },
+  planBtnText: { color: "#fff", fontWeight: "700" },
+  premiumRobot: { width: 92, height: 92, borderRadius: 46 },
+  sectionTitle: { color: "#fff", fontSize: 17, fontWeight: "700", marginTop: 20, marginBottom: 10 },
+  suggestRow: { flexDirection: "row", gap: 12 },
+  suggestCard: { flex: 1, backgroundColor: "#4c0d16", borderRadius: 20, padding: 14, borderWidth: 1, borderColor: "#6b1220", minHeight: 132 },
+  suggestIcon: { fontSize: 20, color: "#fff" },
+  suggestText: { color: "#fff", fontSize: 14, lineHeight: 19, marginTop: 10, flex: 1 },
+  suggestBtn: { color: "#ffb3bc", fontWeight: "700", marginTop: 10 },
+  historyRow: { flexDirection: "row", backgroundColor: "#3d0a10", borderRadius: 14, padding: 13, marginBottom: 8, borderWidth: 1, borderColor: "#6b1220" },
+  historyText: { color: "#f3b8c0", flex: 1 },
+  historyArrow: { color: "#fff" },
+  voiceRoot: { flex: 1, backgroundColor: "#7f0d1d", padding: 22, paddingTop: 54, alignItems: "center" },
+  voiceTop: { flexDirection: "row", width: "100%", alignItems: "center", justifyContent: "space-between" },
+  voiceTitle: { color: "#fff", fontSize: 19, fontWeight: "700" },
+  orbGlow: { width: 240, height: 240, borderRadius: 120, backgroundColor: "#a11222", alignItems: "center", justifyContent: "center", marginTop: 54, shadowColor: "#ff2233", shadowOpacity: 0.9, shadowRadius: 45, elevation: 18 },
+  orbCore: { width: 190, height: 190, borderRadius: 95, backgroundColor: "#d90429", alignItems: "center", justifyContent: "center", borderWidth: 3, borderColor: "#ff5a6a" },
+  orbFace: { color: "#fff", fontSize: 54 },
+  voiceQuote: { color: "#fff", fontSize: 16, lineHeight: 23, textAlign: "center", marginTop: 42 },
+  voiceListening: { color: "#ffd3d9", marginTop: 14 },
+  voiceLast: { color: "#f3b8c0", textAlign: "center", marginTop: 10, lineHeight: 20 },
+  voiceBtns: { flexDirection: "row", gap: 26, marginTop: "auto", paddingBottom: 24, alignItems: "center" },
+  voiceBtn: { width: 58, height: 58, borderRadius: 29, backgroundColor: "#5b0f1c", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#8f1d2c" },
+  voiceMic: { width: 76, height: 76, borderRadius: 38, backgroundColor: "#e11d2e" },
   onRoot: { flex: 1, backgroundColor: "#2a0508", alignItems: "center", padding: 24, paddingTop: 56 },
   mascotBig: { width: 300, height: 300, borderRadius: 150 },
   mascotSmall: { width: 150, height: 150, borderRadius: 75 },
