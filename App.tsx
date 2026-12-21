@@ -139,48 +139,21 @@ export default function App() {
 
   const askGemini = useCallback(
     async (text: string, history: Msg[]): Promise<string> => {
-      if (!apiKey) {
-        setSettingsOpen(true);
-        return "friend, please add your Gemini API key in settings first. It stays only on this phone.";
-      }
-      const wantsSearch = /^(search|google|look up|find)\b/i.test(text.trim()) ||
-        /\b(latest|today|news|price of|weather)\b/i.test(text);
-      const contents = [
-        ...history.slice(-8).map((m) => ({
-          role: m.role === "maya" ? "model" : "user",
-          parts: [{ text: m.text }],
-        })),
-        { role: "user", parts: [{ text }] },
-      ];
-      const body: any = {
-        systemInstruction: {
-          parts: [
-            {
-              text:
-                SYSTEM +
-                (facts.length ? `\n\nFacts about friend:\n${facts.map((f) => `- ${f}`).join("\n")}` : "") +
-                `\n\nCurrent date/time: ${new Date().toString()}`,
-            },
-          ],
-        },
-        contents,
-        generationConfig: { maxOutputTokens: 500, temperature: 0.7 },
-      };
-      if (wantsSearch) body.tools = [{ google_search: {} }];
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-          body: JSON.stringify(body),
-        }
-      );
+      // No key needed: Maya server holds the key securely.
+      const res = await fetch("https://ultron-snowy-psi.vercel.app/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: text,
+          history: history.slice(-6).map((m) => ({ role: m.role === "maya" ? "assistant" : "user", text: m.text })),
+          facts,
+        }),
+      });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error?.message || `Gemini failed (${res.status})`);
-      const parts = data.candidates?.[0]?.content?.parts || [];
-      return parts.map((p: any) => p.text || "").join("").trim() || "Done, friend.";
+      if (!res.ok) throw new Error(data?.error || `Maya server failed (${res.status})`);
+      return (data.reply || "Done, friend.").trim();
     },
-    [apiKey, facts]
+    [facts]
   );
 
   const handle = useCallback(
@@ -468,7 +441,7 @@ export default function App() {
               style={styles.keyInput}
               value={keyDraft}
               onChangeText={setKeyDraft}
-              placeholder={apiKey ? "Key saved — paste to replace" : "Gemini API key"}
+              placeholder="No key needed — Maya is ready"
               placeholderTextColor="#8b7fa8"
               autoCapitalize="none"
               autoCorrect={false}
