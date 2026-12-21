@@ -18,7 +18,7 @@ import {
 import { StatusBar } from "expo-status-bar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Speech from "expo-speech";
-import * as Contacts from "expo-contacts";
+import * as Contacts from "expo-contacts/legacy";
 import {
   ExpoSpeechRecognitionModule,
   useSpeechRecognitionEvent,
