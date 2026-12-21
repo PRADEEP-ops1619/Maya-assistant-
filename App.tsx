@@ -73,13 +73,20 @@ export default function App() {
         AsyncStorage.getItem(VOICE_STORE),
       ]);
       if (key) setApiKey(key);
-      else setSettingsOpen(true);
       if (savedFacts) {
         try { setFacts(JSON.parse(savedFacts)); } catch {}
       }
       if (voice === "0") setVoiceOn(false);
+      const prefs = await AsyncStorage.getItem("maya_prefs");
+      if (prefs) { try { const d=JSON.parse(prefs); if(d.lang) setLang(d.lang); if(d.theme) setTheme(d.theme); if(d.logo) setLogo(d.logo); if(d.voiceRate) setVoiceRate(d.voiceRate); if(d.voicePitch) setVoicePitch(d.voicePitch); setOnboard(3); } catch {} }
     })();
   }, []);
+
+  const savePrefs = useCallback(async (next: any = {}) => {
+    const d = { lang, theme, logo, voiceRate, voicePitch, ...next };
+    await AsyncStorage.setItem("maya_prefs", JSON.stringify(d));
+  }, [lang, theme, logo, voiceRate, voicePitch]);
+  const finishOnboard = useCallback(async () => { await savePrefs(); setOnboard(3); }, [savePrefs]);
 
   const push = useCallback((role: Msg["role"], text: string) => {
     setMessages((m) => [...m, { id: `${Date.now()}-${Math.random()}`, role, text }]);
@@ -105,15 +112,15 @@ export default function App() {
           };
           const best = [...voices].sort((a, b) => score(b) - score(a))[0];
           Speech.speak(clean, {
-            language: "en-IN",
-            pitch: 1.18,
-            rate: 0.94,
+            language: lang,
+            pitch: voicePitch,
+            rate: voiceRate,
             voice: best && score(best) > 0 ? best.identifier : undefined,
           });
         })
-        .catch(() => Speech.speak(clean, { language: "en-IN", pitch: 1.18, rate: 0.94 }));
+        .catch(() => Speech.speak(clean, { language: lang, pitch: voicePitch, rate: voiceRate }));
     },
-    [voiceOn]
+    [voiceOn, lang, voicePitch, voiceRate]
   );
 
   const reply = useCallback(
@@ -352,7 +359,7 @@ export default function App() {
           <Text style={styles.onTitle}>Your AI does the work.</Text>
           <Text style={styles.onSub}>Schedule, search, call and message — just by talking to Maya.</Text>
           <View style={styles.onBtns}>
-            <Pressable style={styles.onSkip} onPress={() => setOnboard(3)}><Text style={styles.onSkipText}>Skip</Text></Pressable>
+            <Pressable style={styles.onSkip} onPress={finishOnboard}><Text style={styles.onSkipText}>Skip</Text></Pressable>
             <Pressable style={styles.onPrimary} onPress={() => setOnboard(1)}><Text style={styles.onPrimaryText}>Get Started</Text></Pressable>
           </View>
         </>)}
@@ -373,7 +380,7 @@ export default function App() {
           {[["First, let's personalise your AI","Tell Maya about yourself — she remembers"],["Just talk to me","Text or voice, whatever's easier"],["I'll write it for you","Need to message someone? Just ask"]].map(([a,b])=>(
             <View key={a} style={styles.rowCard}><Text style={styles.cardTitle}>{a}</Text><Text style={styles.cardSub}>{b}</Text></View>
           ))}
-          <Pressable style={styles.onPrimaryWide} onPress={() => setOnboard(3)}><Text style={styles.onPrimaryText}>Let's set you up</Text></Pressable>
+          <Pressable style={styles.onPrimaryWide} onPress={finishOnboard}><Text style={styles.onPrimaryText}>Let's set you up</Text></Pressable>
         </>)}
       </View>
     );
@@ -467,20 +474,20 @@ export default function App() {
             <Text style={styles.modalText}>Language</Text>
             <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
               {[["en-IN","English"],["ta-IN","Tamil"],["hi-IN","Hindi"],["te-IN","Telugu"],["ml-IN","Malayalam"],["kn-IN","Kannada"]].map(([code,name])=>(
-                <Pressable key={code} style={styles.chip} onPress={()=>setLang(code)}><Text style={styles.chipText}>{lang===code?"● ":""}{name}</Text></Pressable>
+                <Pressable key={code} style={styles.chip} onPress={()=>{setLang(code); savePrefs({lang:code});}}><Text style={styles.chipText}>{lang===code?"● ":""}{name}</Text></Pressable>
               ))}
             </View>
             <Text style={styles.modalText}>Voice</Text>
             <View style={{flexDirection:"row",gap:8}}>
-              <Pressable style={styles.chip} onPress={()=>{setVoicePitch(1.15);setVoiceRate(0.95);}}><Text style={styles.chipText}>Female soft</Text></Pressable>
-              <Pressable style={styles.chip} onPress={()=>{setVoicePitch(0.8);setVoiceRate(0.95);}}><Text style={styles.chipText}>Male deep</Text></Pressable>
-              <Pressable style={styles.chip} onPress={()=>setVoiceRate(1.15)}><Text style={styles.chipText}>Fast</Text></Pressable>
-              <Pressable style={styles.chip} onPress={()=>setVoiceRate(0.8)}><Text style={styles.chipText}>Slow</Text></Pressable>
+              <Pressable style={styles.chip} onPress={()=>{setVoicePitch(1.15);setVoiceRate(0.95);savePrefs({voicePitch:1.15,voiceRate:0.95});}}><Text style={styles.chipText}>Female soft</Text></Pressable>
+              <Pressable style={styles.chip} onPress={()=>{setVoicePitch(0.8);setVoiceRate(0.95);savePrefs({voicePitch:0.8,voiceRate:0.95});}}><Text style={styles.chipText}>Male deep</Text></Pressable>
+              <Pressable style={styles.chip} onPress={()=>{setVoiceRate(1.15);savePrefs({voiceRate:1.15});}}><Text style={styles.chipText}>Fast</Text></Pressable>
+              <Pressable style={styles.chip} onPress={()=>{setVoiceRate(0.8);savePrefs({voiceRate:0.8});}}><Text style={styles.chipText}>Slow</Text></Pressable>
             </View>
             <Text style={styles.modalText}>Theme / Logo</Text>
             <View style={{flexDirection:"row",gap:8}}>
               {[["💜","#7c3aed"],["💙","#2563eb"],["🩷","#db2777"],["🖤","#111827"],["💚","#059669"]].map(([icon,color])=>(
-                <Pressable key={icon} style={styles.chip} onPress={()=>{setLogo(icon);setTheme(color);}}><Text style={styles.chipText}>{icon}</Text></Pressable>
+                <Pressable key={icon} style={styles.chip} onPress={()=>{setLogo(icon);setTheme(color);savePrefs({logo:icon,theme:color});}}><Text style={styles.chipText}>{icon}</Text></Pressable>
               ))}
             </View>
             <Text style={styles.modalText}>Tip: Set Maya as default assistant in Android Settings → Apps → Default apps → Digital assistant, for locked-phone quick open. Payments are blocked for safety.</Text>
