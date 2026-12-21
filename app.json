@@ -11,7 +11,7 @@
         "android.permission.READ_CONTACTS",
         "android.permission.CALL_PHONE"
       ],
-      "versionCode": 1,
+      "versionCode": 2,
       "softwareKeyboardLayoutMode": "resize"
     },
     "name": "Maya",
@@ -35,7 +35,7 @@
     "scheme": "maya",
     "slug": "maya-assistant",
     "userInterfaceStyle": "dark",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "icon": "./assets/icon.png",
     "splash": {
       "image": "./assets/splash.png",
