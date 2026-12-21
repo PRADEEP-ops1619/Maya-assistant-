@@ -83,10 +83,10 @@ export default function App() {
   const splashAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.sequence([
-      Animated.timing(splashAnim, { toValue: 1, duration: 550, easing: Easing.out(Easing.ease), useNativeDriver: true }),
-      Animated.delay(450),
-      Animated.timing(splashAnim, { toValue: 2, duration: 650, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      Animated.timing(splashAnim, { toValue: 1, duration: 400, easing: Easing.out(Easing.ease), useNativeDriver: true }),
       Animated.delay(250),
+      Animated.timing(splashAnim, { toValue: 2, duration: 450, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      Animated.delay(100),
     ]).start(() => setSplash(false));
   }, [splashAnim]);
   useEffect(() => {
