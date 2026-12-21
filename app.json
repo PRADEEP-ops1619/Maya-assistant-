@@ -11,7 +11,8 @@
         "android.permission.READ_CONTACTS",
         "android.permission.CALL_PHONE"
       ],
-      "versionCode": 1
+      "versionCode": 1,
+      "softwareKeyboardLayoutMode": "resize"
     },
     "name": "Maya",
     "orientation": "portrait",
